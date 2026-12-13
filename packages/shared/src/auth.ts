@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 
 /** Request bodies for /api/auth and /api/setup (Doc 04 §7.1). Unknown keys are rejected. */
 
