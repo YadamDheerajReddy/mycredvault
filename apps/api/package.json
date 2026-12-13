@@ -1,0 +1,17 @@
+{
+  "name": "@mcv/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --config ../../wrangler.toml",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@mcv/shared": "workspace:*",
+    "hono": "4.13.26"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261210.1"
+  }
+}

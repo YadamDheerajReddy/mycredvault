@@ -1,0 +1,14 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Supply-chain controls (TRD §6.5)
+saveExact: true
+minimumReleaseAge: 1440 # minutes; skip versions published in the last 24 h
+strictDepBuilds: true
+# Only these packages may run install scripts.
+allowBuilds:
+  esbuild: true
+  workerd: true
+  sharp: false
+  lefthook: false # installed by our own "prepare" script

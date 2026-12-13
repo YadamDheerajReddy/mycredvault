@@ -1,0 +1,26 @@
+node_modules/
+dist/
+coverage/
+.wrangler/
+*.tsbuildinfo
+*.log
+
+# Secrets and vault exports: never commit
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.mcv
+*.pem
+*.key
+
+# Local tooling
+.claude/settings.local.json
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db
+
+# Design documents are marked confidential; this repository is public
+docs/*.pdf

@@ -1,0 +1,6 @@
+# Blocks any commit whose staged changes look like they contain a secret.
+pre-commit:
+  commands:
+    gitleaks:
+      run: gitleaks git --pre-commit --staged --redact --no-banner
+      fail_text: 'Secret found, or gitleaks is missing. Install: winget install Gitleaks.Gitleaks'

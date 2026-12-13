@@ -1,0 +1,26 @@
+#:schema node_modules/wrangler/config-schema.json
+name = "mycredvault"
+main = "apps/api/src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false # one origin only: passkeys and CSRF checks are bound to it
+send_metrics = false
+
+# The SPA. Static files are served by Cloudflare directly (headers come from the
+# generated apps/web/dist/_headers); only /api/* always runs the Worker.
+[assets]
+directory = "apps/web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mcv-db"
+database_id = "0874cbdd-fa47-4e6b-9b6f-1882dfad6613"
+migrations_dir = "apps/api/migrations"
+
+# Needs R2 activated on the account (Cloudflare asks for a payment method).
+# [[r2_buckets]]
+# binding = "FILES"
+# bucket_name = "mcv-files"
