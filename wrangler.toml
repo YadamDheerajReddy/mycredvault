@@ -12,7 +12,7 @@ send_metrics = false
 [vars]
 APP_ORIGIN = "https://mycredvault.dheerajr205.workers.dev"
 RP_ID = "mycredvault.dheerajr205.workers.dev"
-TURNSTILE_SITE_KEY = "" # from the Turnstile widget; sign-in stays off without it
+TURNSTILE_SITE_KEY = "0x4AAAAAAGuCvmpBIgzRZmIb" # public; the widget only works on this hostname
 
 # The SPA. Static files are served by Cloudflare directly (headers come from the
 # generated apps/web/dist/_headers); only /api/* always runs the Worker.
