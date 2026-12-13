@@ -142,6 +142,9 @@ describe('login', () => {
     const known = await shape(EMAIL);
     expect(known.status).toEqual([200, 401]);
     expect(await shape('nobody@example.com')).toEqual(known);
+    // Both cases also write the same log entry, so neither answers faster.
+    const failed = "SELECT user_id IS NULL AS unknown FROM audit_events WHERE type LIKE '%failed'";
+    expect(await rows(failed)).toEqual([{ unknown: 0 }, { unknown: 1 }]);
   });
 
   it('locks after 10 guesses, even if the browser never reports them', async () => {

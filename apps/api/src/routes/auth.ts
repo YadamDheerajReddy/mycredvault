@@ -105,10 +105,8 @@ const login = new Hono<AppEnv>()
     const user = await activeUser(c, { email });
     const guess = await countGuess(c, email);
     if (guess) {
-      if (user) {
-        const detail = { until: guess.lockedNow };
-        await auditEvent(c, 'auth.lockout', { userId: user.id, detail });
-      }
+      const detail = { until: guess.lockedNow };
+      await auditEvent(c, 'auth.lockout', { userId: user?.id ?? null, detail });
       throw tooMany(guess.lockedNow - Date.now(), 'LOCKED');
     }
     await cleanUp(c);
@@ -130,11 +128,10 @@ const login = new Hono<AppEnv>()
     const { ticket, finishLoginRequest } = await body(c, loginFinishBody);
     const { userId, payload } = await consume<{ state: string }>(c, 'opaque_login', ticket);
     const proved = await passwordProved(payload.state, finishLoginRequest);
-    const user = userId ? await activeUser(c, { id: userId }) : undefined;
-    if (!user) throw badCredentials();
-    if (!proved) {
+    const user = await activeUser(c, { id: userId ?? 'unknown' });
+    if (!user || !proved) {
       const detail = { stage: 'opaque', reason: 'password' };
-      await auditEvent(c, 'auth.login.failed', { userId: user.id, detail });
+      await auditEvent(c, 'auth.login.failed', { userId: user?.id ?? null, detail });
       throw badCredentials();
     }
     await resetGuesses(c, user.email);

@@ -176,7 +176,14 @@ export const rows = async <T = Record<string, unknown>>(sql: string) =>
   (await testEnv.DB.prepare(sql).all<T>()).results;
 
 export async function wipeDatabase() {
-  for (const table of ['users', 'app_state', 'auth_challenges', 'rate_limits', 'login_locks']) {
+  for (const table of [
+    'audit_events',
+    'users',
+    'app_state',
+    'auth_challenges',
+    'rate_limits',
+    'login_locks',
+  ]) {
     await testEnv.DB.prepare(`DELETE FROM ${table}`).run();
   }
 }

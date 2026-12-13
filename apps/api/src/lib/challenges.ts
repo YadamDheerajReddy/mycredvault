@@ -75,7 +75,7 @@ export async function cleanUp(c: Ctx): Promise<void> {
     deleteOldLimits(c, now),
   ]);
   for (const row of stale) {
-    if (row.kind === 'opaque_login' && row.userId && !row.consumedAt) {
+    if (row.kind === 'opaque_login' && !row.consumedAt) {
       const detail = { stage: 'opaque', reason: 'unfinished', from: row.ip ?? 'unknown' };
       await auditEvent(c, 'auth.login.failed', { userId: row.userId, detail });
     }

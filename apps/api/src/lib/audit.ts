@@ -15,7 +15,8 @@ const SEVERITY = {
 } as const;
 
 type Event = {
-  userId: string;
+  /** null for an email without an account. Logged too, so both cases take as long. */
+  userId: string | null;
   sessionId?: string;
   /** Never secrets, never vault content. */
   detail?: Record<string, string | number>;
