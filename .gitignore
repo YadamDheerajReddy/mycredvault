@@ -2,6 +2,8 @@ node_modules/
 dist/
 coverage/
 .wrangler/
+# Written by scripts/build-opaque.mjs
+apps/api/src/generated/
 *.tsbuildinfo
 *.log
 

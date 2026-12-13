@@ -23,6 +23,8 @@ jobs:
       - run: pnpm build
       - run: pnpm size
       - run: pnpm test:api
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm test:e2e
       - name: Smoke test against a local Worker
         run: |
           pnpm exec wrangler dev --port 8787 &

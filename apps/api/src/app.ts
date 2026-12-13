@@ -1,14 +1,35 @@
 import type { ApiError } from '@mcv/shared';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { AppEnv } from './env.ts';
+import { ApiFault, invalid } from './lib/errors.ts';
+import { csrf } from './middleware/guards.ts';
 import { securityHeaders } from './middleware/headers.ts';
+import { auth } from './routes/auth.ts';
 import { health } from './routes/health.ts';
+import { setup } from './routes/setup.ts';
+import { tools } from './routes/tools.ts';
+
+const MAX_JSON_BYTES = 64 * 1024;
 
 export function createApp() {
   const app = new Hono<AppEnv>();
 
   app.use(securityHeaders);
+  app.use(
+    '/api/*',
+    csrf,
+    bodyLimit({
+      maxSize: MAX_JSON_BYTES,
+      onError: () => {
+        throw invalid();
+      },
+    }),
+  );
   app.route('/api/health', health);
+  app.route('/api/setup', setup);
+  app.route('/api/auth', auth);
+  app.route('/api/tools', tools);
 
   app.notFound((c) => {
     const { path } = c.req;
@@ -23,13 +44,14 @@ export function createApp() {
     );
   });
 
-  // Uniform error: no stack trace or message ever leaves the Worker.
-  app.onError((_err, c) =>
-    c.json<ApiError>(
-      { ok: false, error: { code: 'INTERNAL', message: 'Something went wrong.' } },
-      500,
-    ),
-  );
+  // Uniform errors: only an ApiFault's own message ever leaves the Worker.
+  app.onError((err, c) => {
+    const { code, status, message } =
+      err instanceof ApiFault
+        ? err
+        : ({ code: 'INTERNAL', status: 500, message: 'Something went wrong.' } as const);
+    return c.json<ApiError>({ ok: false, error: { code, message } }, status);
+  });
 
   return app;
 }

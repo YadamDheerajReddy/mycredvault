@@ -19,8 +19,10 @@ Work one phase at a time. Approved departures from the specs are in `docs/DECISI
 
 - `apps/web`: React SPA. `apps/api`: Hono Worker. `packages/shared`: types and constants for both.
 - `packages/crypto`: all encryption. The app uses it through `KeyRing`. `test/fixtures/v1.json` freezes the format: never regenerate it.
+- `apps/web/src/features/auth/vault-session.ts` is the only code that touches keys in the app. Screens call it and never receive a key.
+- `apps/api/src/generated` comes from `scripts/build-opaque.mjs` (runs on install). Production `OPAQUE_SERVER_SETUP` must never change.
 - Security headers are defined once, in `packages/shared/src/security-headers.ts`.
 
 ## Before finishing a change
 
-`pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:api && pnpm size`
+`pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:api && pnpm size && pnpm test:e2e`
