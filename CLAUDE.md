@@ -18,6 +18,7 @@ Work one phase at a time. Approved departures from the specs are in `docs/DECISI
 ## Layout
 
 - `apps/web`: React SPA. `apps/api`: Hono Worker. `packages/shared`: types and constants for both.
+- `packages/crypto`: all encryption. The app uses it through `KeyRing`. `test/fixtures/v1.json` freezes the format: never regenerate it.
 - Security headers are defined once, in `packages/shared/src/security-headers.ts`.
 
 ## Before finishing a change
