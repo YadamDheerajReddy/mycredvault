@@ -8,7 +8,7 @@ import tseslint from 'typescript-eslint';
 const HTML_SINK = 'Raw HTML is banned (TRD §6.2). Render React elements instead.';
 
 export default defineConfig([
-  globalIgnores(['**/dist', '**/coverage', '**/.wrangler']),
+  globalIgnores(['**/dist', '**/coverage', '**/.wrangler', '**/generated']),
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
@@ -59,6 +59,6 @@ export default defineConfig([
       ],
     },
   },
-  { files: ['scripts/**/*.mjs', '*.js'], languageOptions: { globals: globals.node } },
+  { files: ['{scripts,e2e}/**/*.mjs', '*.js'], languageOptions: { globals: globals.node } },
   prettier,
 ]);

@@ -1,21 +1,85 @@
-import { ServerStatus } from '../components/ServerStatus.tsx';
+import { useCallback, useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
+import { Button, CardPage, ErrorNote } from '../components/ui.tsx';
+import { startAutoLock } from '../features/auth/auto-lock.ts';
+import { LockPage } from '../features/auth/LockPage.tsx';
+import { LoginPage } from '../features/auth/LoginPage.tsx';
+import { RecoveryKit } from '../features/auth/RecoveryKit.tsx';
+import { SetupPage } from '../features/auth/SetupPage.tsx';
+import { restore } from '../features/auth/vault-session.ts';
+import { messageOf } from '../lib/errors.ts';
+import { useSession } from '../lib/session.ts';
+import { VaultPage } from './VaultPage.tsx';
 
-/** Phase 0 placeholder. Replaced by the real routes in Phase 2. */
+const HOME = '/app/vault';
+
 export function App() {
-  return (
-    <main className="bg-fortress flex min-h-dvh flex-col items-center justify-center gap-6 px-6 py-16 text-center">
-      <img src="/favicon.svg" alt="" width={56} height={56} />
-      <div className="flex max-w-xl flex-col gap-4">
-        <p className="font-semibold">MyCredVault</p>
-        <h1 className="text-4xl font-bold tracking-tight text-balance sm:text-[44px] sm:leading-13">
-          Your secrets. Only yours.
-        </h1>
-        <p className="text-pretty text-fg-secondary">
-          A personal vault that encrypts everything on your device before it is uploaded. It is
-          still being built, so there is nothing to sign in to yet.
-        </p>
-      </div>
-      <ServerStatus />
-    </main>
+  const phase = useSession((state) => state.phase);
+  const [error, setError] = useState('');
+
+  const load = useCallback(
+    () => restore().catch((failure: unknown) => setError(messageOf(failure))),
+    [],
   );
+  useEffect(() => void load(), [load]);
+  useEffect(() => (phase === 'unlocked' ? startAutoLock() : undefined), [phase]);
+
+  if (phase === 'loading') {
+    if (!error) return <div role="status" aria-label="Loading" className="bg-fortress min-h-dvh" />;
+    return (
+      <CardPage>
+        <div className="flex flex-col gap-4">
+          <ErrorNote>{error}</ErrorNote>
+          <Button
+            onClick={() => {
+              setError('');
+              void load();
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      </CardPage>
+    );
+  }
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/setup" element={<SetupPage />} />
+        <Route path="/login" element={<Only when="anonymous" page={<LoginPage />} />} />
+        <Route path="/lock" element={<Only when="locked" page={<LockPage />} />} />
+        <Route path="/app" element={<VaultGuard />}>
+          <Route path="vault" element={<VaultPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to={HOME} replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+/** Everything under /app needs the keys. Remembers where the owner wanted to go. */
+function VaultGuard() {
+  const { phase, info } = useSession();
+  const { pathname } = useLocation();
+  if (phase !== 'unlocked') {
+    const to = phase === 'locked' ? '/lock' : '/login';
+    return <Navigate to={to} replace state={{ from: pathname }} />;
+  }
+  if (!info?.recoveryKitConfirmed) {
+    return (
+      <CardPage wide>
+        <RecoveryKit />
+      </CardPage>
+    );
+  }
+  return <Outlet />;
+}
+
+/** The sign-in and lock screens. Once the state changes, moves on. */
+function Only({ when, page }: { when: 'anonymous' | 'locked'; page: React.ReactNode }) {
+  const phase = useSession((state) => state.phase);
+  const state = useLocation().state as { from?: string } | null;
+  if (phase === when) return page;
+  const to = { anonymous: '/login', locked: '/lock', unlocked: state?.from ?? HOME, loading: HOME };
+  return <Navigate to={to[phase]} replace state={state} />;
 }

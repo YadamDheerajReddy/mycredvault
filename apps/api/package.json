@@ -4,12 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --config ../../wrangler.toml",
+    "dev": "wrangler dev --config ../../wrangler.toml --var APP_ORIGIN:http://localhost:5173",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
     "@mcv/shared": "workspace:*",
-    "hono": "4.13.26"
+    "@serenity-kit/opaque": "1.1.0",
+    "@simplewebauthn/server": "14.2.0",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.26",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261210.1"

@@ -1,8 +1,35 @@
-import type { ApiResponse, Health } from '@mcv/shared';
+import type { ApiErrorCode, ApiResponse } from '@mcv/shared';
 
-export async function getHealth(signal: AbortSignal): Promise<boolean> {
-  const res = await fetch('/api/health', { signal });
-  if (!res.ok) return false;
-  const body = (await res.json()) as ApiResponse<Health>;
-  return body.ok;
+export class ApiFailure extends Error {
+  readonly code: ApiErrorCode | 'OFFLINE';
+
+  constructor(code: ApiErrorCode | 'OFFLINE', message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** Calls our API: GET without a body, POST with one. Throws ApiFailure. */
+export async function api<T>(path: string, body?: object): Promise<T> {
+  const res = await request(path, body);
+  // Anything that is not our JSON means a proxy or the network got in the way.
+  const json = (await res.json().catch(() => null)) as ApiResponse<T> | null;
+  if (!json) throw new ApiFailure('INTERNAL', 'Something went wrong. Try again.');
+  if (!json.ok) throw new ApiFailure(json.error.code, json.error.message);
+  return json.data;
+}
+
+/** The raw response, for endpoints that return text. */
+export async function request(path: string, body?: object): Promise<Response> {
+  try {
+    return await fetch(`/api${path}`, {
+      ...(body && {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-MCV': '1' },
+        body: JSON.stringify(body),
+      }),
+    });
+  } catch {
+    throw new ApiFailure('OFFLINE', "You're offline. Check your connection and try again.");
+  }
 }

@@ -6,6 +6,7 @@
   --color-raised: #0e1526;
   --color-overlay: #131c31;
   --color-line: #1e293b;
+  --color-base-ink: #070b14;
   --color-fg: #f1f5f9;
   --color-fg-secondary: #94a3b8;
   --color-fg-muted: #64748b;
@@ -36,4 +37,45 @@
   background-size:
     auto,
     24px 24px;
+}
+
+/* Motion: Doc 03 §2.5. Used with `motion-safe:`, so reduced motion gets none of it. */
+@theme {
+  --animate-rise: rise 180ms ease-out;
+  --animate-flip: flip 320ms ease-out;
+  --animate-shake: shake 320ms ease-in-out;
+  --animate-breathe: breathe 2s ease-in-out infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes flip {
+    from {
+      opacity: 0;
+      transform: perspective(800px) rotateY(-40deg);
+    }
+  }
+  @keyframes shake {
+    25% {
+      transform: translateX(-6px);
+    }
+    75% {
+      transform: translateX(6px);
+    }
+  }
+  @keyframes breathe {
+    50% {
+      box-shadow: 0 0 0 12px rgb(16 185 129 / 0.08);
+    }
+  }
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
 }

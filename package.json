@@ -8,16 +8,19 @@
     "node": ">=24.7.0"
   },
   "scripts": {
-    "prepare": "lefthook install",
-    "dev": "pnpm build && pnpm --parallel --filter \"./apps/*\" dev",
+    "prepare": "lefthook install && node scripts/build-opaque.mjs",
+    "dev": "pnpm build && pnpm local && pnpm --parallel --filter \"./apps/*\" dev",
     "build": "pnpm --filter @mcv/web build",
-    "preview": "pnpm build && wrangler dev",
+    "preview": "pnpm build && pnpm local && wrangler dev",
+    "local": "wrangler d1 migrations apply mcv-db --local && node scripts/dev-vars.mjs",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "tsc -p . && pnpm -r typecheck",
     "test": "vitest run --project unit --coverage",
     "bench": "vitest bench --run",
     "test:api": "vitest run --project api",
+    "secrets:prod": "node scripts/prod-secrets.mjs",
+    "test:e2e": "playwright test",
     "size": "size-limit",
     "smoke": "node scripts/smoke.mjs",
     "deploy:hashes": "node scripts/hash-assets.mjs"
@@ -33,6 +36,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.0",
     "@size-limit/file": "14.3.0",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",

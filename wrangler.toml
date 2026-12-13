@@ -6,6 +6,14 @@ workers_dev = true
 preview_urls = false # one origin only: passkeys and CSRF checks are bound to it
 send_metrics = false
 
+# Public values. `pnpm local` writes local ones to .dev.vars.
+# The secrets OPAQUE_SERVER_SETUP, SETUP_TOKEN and TURNSTILE_SECRET are created
+# once with `pnpm secrets:prod`.
+[vars]
+APP_ORIGIN = "https://mycredvault.dheerajr205.workers.dev"
+RP_ID = "mycredvault.dheerajr205.workers.dev"
+TURNSTILE_SITE_KEY = "" # from the Turnstile widget; sign-in stays off without it
+
 # The SPA. Static files are served by Cloudflare directly (headers come from the
 # generated apps/web/dist/_headers); only /api/* always runs the Worker.
 [assets]
