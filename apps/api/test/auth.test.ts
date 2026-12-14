@@ -288,7 +288,10 @@ describe('passkeys', () => {
     const options = '/api/auth/webauthn/register/options';
     expect(await browser.fail(options, {})).toBe('403 STEPUP_REQUIRED');
     await stepUp(browser, key);
-    const second = await addPasskey(browser, await browser.call(options, {}));
+    const creation = await browser.call<Parameters<typeof addPasskey>[1]>(options, {});
+    // Phones refuse a passkey without a display name after the QR code is scanned.
+    expect(creation.options).toMatchObject({ user: { name: EMAIL, displayName: EMAIL } });
+    const second = await addPasskey(browser, creation);
     await signIn(new Browser(), second);
   });
 
