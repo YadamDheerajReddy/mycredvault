@@ -54,6 +54,8 @@ export function renderHeadersFile(): string {
     '# File names contain a content hash, so they can be cached forever.',
     '/assets/*',
     '  Cache-Control: public, max-age=31536000, immutable',
+    '/favicon.svg',
+    '  Cache-Control: public, max-age=86400',
     '',
   ].join('\n');
 }
