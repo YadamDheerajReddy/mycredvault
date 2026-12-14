@@ -4,6 +4,7 @@ import { Button, CardPage, ErrorNote } from '../components/ui.tsx';
 import { startAutoLock } from '../features/auth/auto-lock.ts';
 import { LockPage } from '../features/auth/LockPage.tsx';
 import { LoginPage } from '../features/auth/LoginPage.tsx';
+import { RecoverPage } from '../features/auth/RecoverPage.tsx';
 import { RecoveryKit } from '../features/auth/RecoveryKit.tsx';
 import { SetupPage } from '../features/auth/SetupPage.tsx';
 import { restore } from '../features/auth/vault-session.ts';
@@ -51,6 +52,7 @@ export function App() {
       <Routes>
         <Route path="/setup" element={<SetupPage />} />
         <Route path="/login" element={<Only when="anonymous" page={<LoginPage />} />} />
+        <Route path="/recover" element={<Only when="anonymous" page={<RecoverPage />} />} />
         <Route path="/lock" element={<Only when="locked" page={<LockPage />} />} />
         <Route path="/app" element={<VaultGuard />}>
           <Route path="*" element={<VaultPage />} />

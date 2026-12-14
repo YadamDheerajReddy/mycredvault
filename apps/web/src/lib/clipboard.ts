@@ -1,6 +1,5 @@
 import { create } from 'zustand';
-
-export const CLEAR_AFTER_SECONDS = 20;
+import { usePrefs } from './prefs.ts';
 
 /** The button whose value is on the clipboard now, so it can show the countdown. */
 export const useCopied = create<{ owner: string | null }>(() => ({ owner: null }));
@@ -10,7 +9,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 export async function copySecret(value: string, owner: string | null = null): Promise<void> {
   await navigator.clipboard.writeText(value);
   clearTimeout(timer);
-  timer = setTimeout(() => void clearClipboard(), CLEAR_AFTER_SECONDS * 1000);
+  timer = setTimeout(() => void clearClipboard(), usePrefs.getState().clipboardClearSec * 1000);
   useCopied.setState({ owner });
 }
 

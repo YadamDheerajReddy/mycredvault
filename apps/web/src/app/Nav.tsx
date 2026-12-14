@@ -6,6 +6,7 @@ import {
   Settings,
   ShieldCheck,
   Star,
+  Timer,
   WandSparkles,
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
@@ -16,6 +17,7 @@ type Entry = { to: string; text: string; icon: LucideIcon };
 const VAULT: Entry = { to: '/app/vault', text: 'Vault', icon: Layers };
 const FAVOURITES: Entry = { to: '/app/vault?filter=favorites', text: 'Favourites', icon: Star };
 const TOOLS: Entry[] = [
+  { to: '/app/authenticator', text: 'Codes', icon: Timer },
   { to: '/app/generator', text: 'Generator', icon: WandSparkles },
   { to: '/app/security', text: 'Security', icon: ShieldCheck },
 ];
@@ -28,7 +30,7 @@ export function Rail({ onMenu }: { onMenu: () => void }) {
   const isCurrent = (to: string) =>
     to.startsWith('/app/vault')
       ? pathname.startsWith('/app/vault') && favourites === to.includes('?')
-      : pathname === to;
+      : pathname.startsWith(to);
   return (
     <nav aria-label="Main" className="flex min-h-full flex-col items-center gap-1 py-3">
       <img src="/favicon.svg" alt="" width={28} height={28} className="mt-1 mb-3" />
@@ -57,7 +59,7 @@ export function Rail({ onMenu }: { onMenu: () => void }) {
 const TAB =
   'flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium text-fg-secondary aria-[current]:text-accent';
 
-/** Below 768 px. "Codes" joins with the authenticator in Phase 5. */
+/** Below 768 px. */
 export function TabBar({ onMenu }: { onMenu: () => void }) {
   const { pathname } = useLocation();
   return (

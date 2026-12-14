@@ -8,10 +8,13 @@ import {
   ShieldCheck,
   TriangleAlert,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { SubNav } from '../../components/SubNav.tsx';
 import { Button, BUTTON, BUTTON_BASE, ErrorNote } from '../../components/ui.tsx';
 import { messageOf } from '../../lib/errors.ts';
+import { date } from '../../lib/time.ts';
+import { loadAccount, useAccount, useNoBackup } from '../auth/account.ts';
 import { useOnlyPasskey, usePasskeys } from '../auth/passkeys.ts';
 import { checkBreaches, fixNext, type Problem, PROBLEMS, scoreOf, useHealth } from './health.ts';
 import { ScoreRing } from './ScoreRing.tsx';
@@ -50,13 +53,43 @@ const INFO: Record<Problem, Info> = {
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
+const LINKS: [string, string][] = [
+  ['/app/security', 'Score'],
+  ['/app/security/sessions', 'Devices'],
+  ['/app/security/activity', 'Activity'],
+];
+
+type LayoutProps = { title: string; text: string; children: ReactNode };
+
+export function SecurityLayout({ title, text, children }: LayoutProps) {
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 p-5 sm:p-8">
+      <header className="flex flex-col gap-4">
+        <SubNav label="Security" links={LINKS} />
+        <div className="flex flex-col gap-1">
+          <h1 className="heading-1">{title}</h1>
+          <p className="text-pretty text-fg-secondary">{text}</p>
+        </div>
+      </header>
+      {children}
+    </div>
+  );
+}
+
+const EXPORT_AGE_MS = 180 * 24 * 60 * 60_000;
+
 /** /app/security */
 export function SecurityPage() {
   const { health, ready, unchecked, checking, scores } = useHealth();
   const onlyPasskey = useOnlyPasskey();
+  const noBackup = useNoBackup();
+  const account = useAccount((state) => state.account);
+  const [now] = useState(() => Date.now());
+  const gaps = { onlyPasskey, noBackup };
   const passkeys = usePasskeys((state) => state.passkeys);
   const [error, setError] = useState('');
-  const next = fixNext(health, onlyPasskey);
+  const next = fixNext(health, gaps);
+  useEffect(() => void loadAccount().catch(() => undefined), []);
 
   const check = async () => {
     setError('');
@@ -75,16 +108,12 @@ export function SecurityPage() {
     );
   }
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 p-5 sm:p-8">
-      <header className="flex flex-col gap-1">
-        <h1 className="heading-1">Security Score</h1>
-        <p className="text-pretty text-fg-secondary">
-          Worked out on this device. The server never learns the result.
-        </p>
-      </header>
-
+    <SecurityLayout
+      title="Security Score"
+      text="Worked out on this device. The server never learns the result."
+    >
       <section className="card flex flex-col items-center gap-6 p-6 sm:flex-row sm:gap-8">
-        <ScoreRing score={scoreOf(health, onlyPasskey)} />
+        <ScoreRing score={scoreOf(health, gaps)} />
         <div className="flex flex-1 flex-col gap-3 text-center sm:text-left">
           <h2 className="heading-2">
             {next ? 'Fix next' : scores.size > 0 ? 'Nothing to fix' : 'No passwords yet'}
@@ -92,7 +121,11 @@ export function SecurityPage() {
           {next ? (
             <NextStep
               next={next}
-              count={next.problem === 'passkey' ? 1 : health[next.problem].size}
+              count={
+                next.problem === 'passkey' || next.problem === 'backup'
+                  ? 1
+                  : health[next.problem].size
+              }
             />
           ) : (
             <p className="text-pretty text-fg-secondary">
@@ -166,17 +199,45 @@ export function SecurityPage() {
             {onlyPasskey && (
               <>
                 . If you lose that device, you can’t sign in.{' '}
-                <Link to="/app/settings" className="font-medium text-accent underline">
+                <Link to="/app/settings/account" className="font-medium text-accent underline">
                   Add a second one
                 </Link>
               </>
             )}
           </AccountRow>
+          {account?.totp && (
+            <AccountRow good={account.totp.on && account.totp.backupCodesLeft > 0}>
+              {account.totp.on ? (
+                `Authenticator app on, ${plural(account.totp.backupCodesLeft, 'backup code')} left`
+              ) : (
+                <>
+                  No way in without a passkey.{' '}
+                  <Link to="/app/settings/account" className="font-medium text-accent underline">
+                    Set up an authenticator app
+                  </Link>
+                </>
+              )}
+            </AccountRow>
+          )}
           {/* The vault stays closed until this is done, so it is always true here. */}
-          <AccountRow good>Recovery Key saved</AccountRow>
+          <AccountRow good>
+            Recovery Key saved
+            {account?.recoveryKitConfirmedAt &&
+              ` on ${date.format(account.recoveryKitConfirmedAt)}`}
+          </AccountRow>
+          {account && (
+            <AccountRow good={(account.lastExportAt ?? 0) > now - EXPORT_AGE_MS}>
+              {account.lastExportAt
+                ? `Last export on ${date.format(account.lastExportAt)}. `
+                : 'You have no copy of your vault outside this app. '}
+              <Link to="/app/settings/data" className="font-medium text-accent underline">
+                Export
+              </Link>
+            </AccountRow>
+          )}
         </ul>
       </section>
-    </div>
+    </SecurityLayout>
   );
 }
 
@@ -188,11 +249,12 @@ function NextStep({
   count: number;
 }) {
   const { problem, points } = next;
-  const passkey = problem === 'passkey';
+  const inAccount = problem === 'passkey' || problem === 'backup';
+  const advice = { passkey: 'Add a second passkey', backup: 'Set up an authenticator app' };
   return (
     <>
       <p className="text-pretty text-fg-secondary">
-        {passkey ? 'Add a second passkey' : `Change ${plural(count, INFO[problem].fix)}`}
+        {inAccount ? advice[problem] : `Change ${plural(count, INFO[problem].fix)}`}
         {points > 0 && (
           <>
             {' '}
@@ -202,10 +264,10 @@ function NextStep({
         .
       </p>
       <Link
-        to={passkey ? '/app/settings' : `/app/vault?filter=${problem}`}
+        to={inAccount ? '/app/settings/account' : `/app/vault?filter=${problem}`}
         className={`${BUTTON_BASE} ${BUTTON.primary} self-center sm:self-start`}
       >
-        {passkey ? 'Open settings' : 'Show them'}
+        {inAccount ? 'Open settings' : 'Show them'}
       </Link>
     </>
   );

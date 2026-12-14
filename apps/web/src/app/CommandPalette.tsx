@@ -1,12 +1,16 @@
 import {
+  History,
+  Import,
   LockKeyhole,
   LogOut,
   type LucideIcon,
+  Monitor,
   Plus,
   Search,
   Settings,
   ShieldCheck,
   SunMoon,
+  Timer,
   WandSparkles,
 } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useId, useMemo, useState } from 'react';
@@ -47,7 +51,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const go = (path: string) => () => void navigate(path);
   const actions: Action[] = [
     { text: 'Generate a password', icon: WandSparkles, run: go('/app/generator') },
+    { text: 'Open authenticator', icon: Timer, run: go('/app/authenticator') },
     { text: 'Open Security Score', icon: ShieldCheck, run: go('/app/security') },
+    { text: 'Show my devices, Panic Lock', icon: Monitor, run: go('/app/security/sessions') },
+    { text: 'Show activity', icon: History, run: go('/app/security/activity') },
+    { text: 'Import or export', icon: Import, run: go('/app/settings/data') },
     { text: 'Lock vault', icon: LockKeyhole, run: () => lock('manual') },
     ...(tamper
       ? []

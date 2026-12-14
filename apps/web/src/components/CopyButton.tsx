@@ -1,7 +1,8 @@
 import { Check, Copy, type LucideIcon } from 'lucide-react';
 import { useId } from 'react';
-import { CLEAR_AFTER_SECONDS, copySecret, useCopied } from '../lib/clipboard.ts';
+import { copySecret, useCopied } from '../lib/clipboard.ts';
 import { messageOf } from '../lib/errors.ts';
+import { usePrefs } from '../lib/prefs.ts';
 import { showToast } from './toast.tsx';
 import { IconButton } from './ui.tsx';
 
@@ -9,11 +10,25 @@ import { IconButton } from './ui.tsx';
 export async function copyAndTell(value: string, owner?: string): Promise<void> {
   try {
     await copySecret(value, owner);
-    showToast(`Copied. Clears in ${CLEAR_AFTER_SECONDS} seconds.`);
+    showToast(`Copied. Clears in ${usePrefs.getState().clipboardClearSec} seconds.`);
   } catch (failure) {
     showToast(messageOf(failure));
   }
 }
+
+/** The ring must empty as fast as the timer runs. The CSP forbids a style attribute. */
+export const CLIPBOARD_SECONDS = {
+  10: '10 seconds',
+  20: '20 seconds',
+  30: '30 seconds',
+  60: '1 minute',
+};
+const DRAIN: Record<number, string> = {
+  10: '[animation-duration:10s]',
+  20: '[animation-duration:20s]',
+  30: '[animation-duration:30s]',
+  60: '[animation-duration:60s]',
+};
 
 type Props = { label: string; value: string; icon?: LucideIcon; className?: string };
 
@@ -21,6 +36,7 @@ type Props = { label: string; value: string; icon?: LucideIcon; className?: stri
 export function CopyButton({ label, value, icon: Icon = Copy, className }: Props) {
   const id = useId();
   const copied = useCopied(({ owner }) => owner === id);
+  const seconds = usePrefs((prefs) => prefs.clipboardClearSec);
   return (
     <IconButton label={label} className={className} onClick={() => void copyAndTell(value, id)}>
       {copied ? (
@@ -35,7 +51,7 @@ export function CopyButton({ label, value, icon: Icon = Copy, className }: Props
               strokeWidth="2"
               pathLength="100"
               strokeDasharray="100"
-              className="animate-drain"
+              className={`animate-drain ${DRAIN[seconds] ?? ''}`}
             />
           </svg>
           <Check aria-hidden="true" size={16} className="motion-safe:animate-rise" />

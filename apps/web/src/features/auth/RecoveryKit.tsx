@@ -1,4 +1,4 @@
-import { Copy, Printer } from 'lucide-react';
+import { Copy, FileDown, Printer } from 'lucide-react';
 import { type SubmitEvent, useEffect, useRef, useState } from 'react';
 import { Button, ErrorNote, Heading, TextField } from '../../components/ui.tsx';
 import { messageOf } from '../../lib/errors.ts';
@@ -6,6 +6,7 @@ import { useSession } from '../../lib/session.ts';
 import {
   confirmRecoveryKey,
   copyRecoveryKey,
+  downloadRecoveryKit,
   matchesRecoveryGroup,
   showRecoveryKey,
 } from './vault-session.ts';
@@ -53,6 +54,9 @@ export function RecoveryKit() {
       () => setCopied(true),
       () => setError("Couldn't copy. Print it or write it down instead."),
     );
+
+  const save = () =>
+    downloadRecoveryKit().catch(() => setError("Couldn't make the PDF. Print the key instead."));
 
   const checking = status === 'check';
   return (
@@ -102,6 +106,9 @@ export function RecoveryKit() {
         )}
         {status === 'show' && (
           <>
+            <Button variant="secondary" onClick={() => void save()}>
+              <FileDown aria-hidden="true" size={18} /> Download Emergency Kit (PDF)
+            </Button>
             <div className="grid grid-cols-2 gap-3">
               <Button variant="secondary" onClick={() => print()}>
                 <Printer aria-hidden="true" size={18} /> Print

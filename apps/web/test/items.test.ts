@@ -6,15 +6,35 @@ import {
   hostOf,
   ITEM_TYPES,
   safeUrl,
+  shownFields,
   subtitle,
   toValues,
   type Values,
 } from '../src/features/vault/item-types.ts';
 import { buildIndex, inCollection } from '../src/features/vault/search.ts';
 
-const common = { title: 'Title', notes: 'line 1\nline 2', folderId: 'f1', tags: 'a, b' };
+const SEED =
+  'otpauth://totp/Shop:me?issuer=Shop&secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&algorithm=SHA1&digits=6&period=30';
+const CUSTOM = JSON.stringify([
+  { id: 'c1', label: 'Branch', kind: 'text', value: 'Main road' },
+  { id: 'c2', label: 'Door code', kind: 'hidden', value: 'qqzzkk' },
+  { id: 'c3', label: 'Second code', kind: 'totp', value: SEED },
+]);
+const common = {
+  customFields: CUSTOM,
+  title: 'Title',
+  notes: 'line 1\nline 2',
+  folderId: 'f1',
+  tags: 'a, b',
+};
 const FORMS: Record<ItemType, Values> = {
-  login: { ...common, username: 'me', password: ' spaces kept ', urls: 'a.com\nhttps://b.com/x' },
+  login: {
+    ...common,
+    username: 'me',
+    password: ' spaces kept ',
+    urls: 'a.com\nhttps://b.com/x',
+    totp: SEED,
+  },
   note: common,
   card: {
     ...common,
@@ -24,6 +44,25 @@ const FORMS: Record<ItemType, Values> = {
     cvv: '123',
     pin: '9876',
   },
+  bank: {
+    ...common,
+    bankName: 'State Bank',
+    accountHolder: 'A B',
+    accountNumber: '00998877665544',
+    ifsc: 'SBIN0000001',
+    upiId: 'me@upi',
+    netbankingId: 'me1',
+  },
+  ssh: {
+    ...common,
+    host: 'server.example',
+    privateKey: '-----BEGIN KEY-----\nvvwwxx\n-----END KEY-----\n',
+    passphrase: 'yyzzjj',
+    publicKey: 'ssh-ed25519 AAAA me',
+  },
+  wifi: { ...common, ssid: 'Home net', password: 'jjkkqq', security: 'wpa3' },
+  license: { ...common, product: 'Editor', licenseKey: 'XXKK-QQZZ', email: 'me@example.com' },
+  document: common,
   identity: {
     ...common,
     docKind: 'pan',
@@ -74,25 +113,45 @@ describe('forms', () => {
     expect(error('card', { expiry: 'soon' })).toContain('Expiry');
     expect(error('card', { expiry: '4/31' })).toBe('accepted');
     expect(error('identity', { docKind: '' })).toContain('Document');
+    expect(error('login', { totp: 'not a key!' })).toContain('One-time code');
+    const broken = JSON.stringify([{ id: 'x', label: 'My code', kind: 'totp', value: '!' }]);
+    expect(error('note', { customFields: broken })).toContain('My code');
   });
 
   it('keeps what the form does not show, and dates the password', () => {
     const old = {
       ...make('login'),
       favorite: true,
-      totp: 'otpauth://x',
+      colour: 'red',
       createdAt: 5,
       passwordUpdatedAt: 7,
     } as Item;
     expect(make('login', { title: 'New' }, old)).toMatchObject({
       title: 'New',
       favorite: true,
-      totp: 'otpauth://x',
+      colour: 'red',
       createdAt: 5,
       passwordUpdatedAt: 7,
     });
     const changed = make('login', { password: 'other' }, old);
     expect(changed.passwordUpdatedAt).toBeGreaterThan(7);
+  });
+
+  it('drops custom fields without a name and a value', () => {
+    const empty = JSON.stringify([{ id: 'x', label: ' ', kind: 'text', value: '' }]);
+    expect(make('note', { customFields: empty }).customFields).toEqual([]);
+  });
+
+  it('shows every field with a value, the custom ones too', () => {
+    const shown = shownFields(make('wifi', { password: '' }));
+    expect(shown.map(({ field }) => [field.label, field.kind])).toEqual([
+      ['Network name', 'text'],
+      ['Encryption', 'select'],
+      ['Notes', 'multiline'],
+      ['Branch', 'text'],
+      ['Door code', 'secret'],
+      ['Second code', 'totp'],
+    ]);
   });
 });
 
@@ -122,13 +181,31 @@ describe('lists and search', () => {
     expect(found('b.com')).toContain('login');
     expect(found('househ')).toEqual(['login', 'note']);
     expect(found('my card')).toEqual(['card']);
+    expect(found('door code')).toContain('wifi');
   });
 
+  const MORE = [
+    '00998877665544',
+    'vvwwxx',
+    'yyzzjj',
+    'jjkkqq',
+    'XXKK',
+    'qqzzkk',
+    'GEZDGNBVGY3TQOJQ',
+  ];
   it('never finds by a secret', () => {
-    for (const secret of ['4111111111111111', '9876', 'ABCDE1234F', 'zqjvxwk', 'wvxjqzy', 'spaces'])
+    for (const secret of [
+      '4111111111111111',
+      '9876',
+      'ABCDE1234F',
+      'zqjvxwk',
+      'wvxjqzy',
+      'spaces',
+      ...MORE,
+    ])
       expect(found(secret)).toEqual([]);
     expect(items.map(({ item }) => subtitle(item)).join()).not.toMatch(
-      /ABCDE|411111|zqjvxwk|spaces/,
+      /ABCDE|411111|zqjvxwk|spaces|9988|vvww|jjkk|XXKK/,
     );
   });
 

@@ -2,6 +2,7 @@ import { uuidv7 } from '@mcv/shared';
 import type { Folder } from '@mcv/shared/vault';
 import {
   Archive,
+  CalendarClock,
   Folder as FolderIcon,
   FolderPlus,
   Layers,
@@ -12,6 +13,7 @@ import {
   ShieldCheck,
   Star,
   Tag,
+  Timer,
   Trash2,
   WandSparkles,
 } from 'lucide-react';
@@ -21,20 +23,20 @@ import { Dialog } from '../../components/Dialog.tsx';
 import { Button, ErrorNote, TextField } from '../../components/ui.tsx';
 import { messageOf } from '../../lib/errors.ts';
 import { LockChip } from '../auth/LockChip.tsx';
+import { useNoBackup } from '../auth/account.ts';
 import { useOnlyPasskey } from '../auth/passkeys.ts';
 import { signOut } from '../auth/vault-session.ts';
 import { scoreOf, useHealth } from '../security/health.ts';
 import { ITEM_TYPES, TYPES } from './item-types.ts';
 import { inCollection } from './search.ts';
-import { changeFolders, useVault } from './store.ts';
-
-const COLORS = ['emerald', 'cyan', 'violet', 'amber', 'rose', 'sky'];
+import { changeFolders, folderColor, useVault } from './store.ts';
 
 /** Lists, folders and tags. `onNavigate` closes the menu on small screens. */
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { items, folders, tamper } = useVault();
   const { health, ready, scores } = useHealth();
   const onlyPasskey = useOnlyPasskey();
+  const noBackup = useNoBackup();
   const [editing, setEditing] = useState<Folder | 'new' | null>(null);
   const tags = useMemo(
     () =>
@@ -62,6 +64,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       <ul>
         {row('', 'All items', Layers)}
         {row('filter=favorites', 'Favourites', Star)}
+        {row('filter=expiring', 'Expiring', CalendarClock)}
         {ITEM_TYPES.map((type) => row(`type=${type}`, TYPES[type].plural, TYPES[type].icon))}
       </ul>
       <section>
@@ -103,11 +106,12 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </section>
       )}
       <ul>
+        <Row to="/app/authenticator" text="Authenticator" icon={Timer} onNavigate={onNavigate} />
         <Row to="/app/generator" text="Generator" icon={WandSparkles} onNavigate={onNavigate} />
         <Row to="/app/security" text="Security" icon={ShieldCheck} onNavigate={onNavigate}>
           {ready && scores.size > 0 && (
             <span className="small font-medium text-accent tabular-nums">
-              {scoreOf(health, onlyPasskey)}
+              {scoreOf(health, { onlyPasskey, noBackup })}
             </span>
           )}
         </Row>
@@ -126,7 +130,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       {editing && (
         <FolderDialog
           folder={editing === 'new' ? null : editing}
-          color={COLORS[folders.length % COLORS.length] ?? 'emerald'}
+          color={folderColor(folders.length)}
           onClose={() => setEditing(null)}
         />
       )}
@@ -146,7 +150,7 @@ function Row({ to, text, icon: Icon, onNavigate, children }: RowProps) {
   const { pathname, search } = useLocation();
   const current = to.startsWith('/app/vault')
     ? pathname.startsWith('/app/vault') && `/app/vault${search}` === to
-    : pathname === to;
+    : pathname.startsWith(to);
   return (
     <li>
       <Link

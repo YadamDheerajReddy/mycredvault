@@ -57,6 +57,16 @@ const card = z.looseObject({
   pin: z.string().max(12).optional(),
   network: line.optional(),
 });
+const bank = z.looseObject({
+  ...base,
+  type: z.literal('bank'),
+  bankName: line.min(1),
+  accountHolder: line.optional(),
+  accountNumber: line.min(1),
+  ifsc: line.optional(),
+  upiId: line.optional(),
+  netbankingId: line.optional(),
+});
 const identity = z.looseObject({
   ...base,
   type: z.literal('identity'),
@@ -78,7 +88,43 @@ const apikey = z.looseObject({
   expiresOn: date.optional(),
 });
 
-export const itemSchema = z.discriminatedUnion('type', [login, note, card, identity, apikey]);
+const ssh = z.looseObject({
+  ...base,
+  type: z.literal('ssh'),
+  publicKey: secret.optional(),
+  privateKey: secret.min(1),
+  passphrase: secret.optional(),
+  host: line.optional(),
+});
+const wifi = z.looseObject({
+  ...base,
+  type: z.literal('wifi'),
+  ssid: line.min(1),
+  password: secret.optional(),
+  security: z.enum(['wpa3', 'wpa2', 'wep', 'open']).optional(),
+});
+const license = z.looseObject({
+  ...base,
+  type: z.literal('license'),
+  product: line.min(1),
+  licenseKey: secret.min(1),
+  email: line.optional(),
+});
+/** Only a title and notes: the files attached to it are what matters. */
+const document = z.looseObject({ ...base, type: z.literal('document') });
+
+export const itemSchema = z.discriminatedUnion('type', [
+  login,
+  note,
+  card,
+  bank,
+  identity,
+  apikey,
+  ssh,
+  wifi,
+  license,
+  document,
+]);
 
 /** Folder names are private too, so the list of folders is an encrypted item itself. */
 export const foldersSchema = z.looseObject({
@@ -89,10 +135,39 @@ export const foldersSchema = z.looseObject({
     .max(200),
 });
 
-export const payloadSchema = z.union([itemSchema, foldersSchema]);
+/** Settings that follow the owner to every device. */
+export const prefsSchema = z.looseObject({
+  schema: z.literal(1),
+  type: z.literal('_prefs'),
+  autoLockMin: z.number().int().min(1).max(30),
+  /** Seconds in a hidden tab until it locks. 0 locks at once. */
+  hiddenLockSec: z.number().int().min(0).max(1800),
+  clipboardClearSec: z.number().int().min(5).max(120),
+});
+
+/** The name, type and size of an attachment, encrypted next to it. */
+export const fileMetaSchema = z.object({
+  name: z.string().min(1).max(255),
+  type: z.string().max(255),
+  size: z.number().int().min(0),
+});
+
+/** The outside of an exported vault. Each item is checked by itself with `itemSchema`. */
+export const exportSchema = z.object({
+  folders: z.array(z.object({ id: z.string(), name: z.string() })),
+  items: z.array(z.looseObject({ title: z.unknown(), folderId: z.string().optional() })),
+});
+
+export const payloadSchema = z.union([itemSchema, foldersSchema, prefsSchema]);
 
 export type Item = z.output<typeof itemSchema>;
 export type ItemType = Item['type'];
 export type ItemOf<T extends ItemType> = Extract<Item, { type: T }>;
 export type Folder = z.output<typeof foldersSchema>['folders'][number];
+export type CustomField = Item['customFields'][number];
+export type Prefs = Pick<
+  z.output<typeof prefsSchema>,
+  'autoLockMin' | 'hiddenLockSec' | 'clipboardClearSec'
+>;
+export type FileMeta = z.output<typeof fileMetaSchema>;
 export type Payload = z.output<typeof payloadSchema>;

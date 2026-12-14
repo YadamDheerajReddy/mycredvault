@@ -100,7 +100,7 @@ export const files = new Hono<AppEnv>()
   })
 
   .post('/:id/complete', async (c) => {
-    const { id, chunkCount } = await fileOf(c, 'uploading');
+    const { id, chunkCount } = await fileOf(c); // again is fine: the first answer may be lost
     const db = drizzle(c.env.DB);
     const [stored] = await db
       .select({ parts: count(), chars: sql<number>`COALESCE(SUM(LENGTH(data)), 0)` })
