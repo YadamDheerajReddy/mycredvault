@@ -2,28 +2,15 @@
  * Creates the production secrets once and uploads them to Cloudflare.
  * Also writes them to a file in your home folder, for you to move offline.
  */
-import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { newOpaqueSetup, newSetupToken } from './local-vars.mjs';
+import { stop, wrangler } from './wrangler.mjs';
 
 const origin = 'https://mycredvault.dheerajr205.workers.dev';
 const copy = join(homedir(), 'mycredvault-secrets.txt');
-
-function stop(message) {
-  console.error(`\n${message}\n`);
-  process.exit(1);
-}
-
-function wrangler(args, input) {
-  return spawnSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', ...args], {
-    input,
-    encoding: 'utf8',
-    env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
-  });
-}
 
 // Replacing OPAQUE_SERVER_SETUP would lock the owner out for good, so never do it.
 const list = wrangler(['secret', 'list', '--format', 'json']);

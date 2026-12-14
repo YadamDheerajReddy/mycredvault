@@ -1,7 +1,7 @@
 import { and, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { authChallenges } from '../db/schema.ts';
-import { auditEvent } from './audit.ts';
+import { insertEvent } from './audit.ts';
 import { expired } from './errors.ts';
 import { client, type Ctx } from './http.ts';
 import { deleteOldLimits } from './ratelimit.ts';
@@ -67,17 +67,18 @@ export async function consume<T>(c: Ctx, kind: Kind, ticket: string) {
  * Deletes expired rows. A password attempt that was started but never finished
  * is most likely a wrong guess, so it goes into the audit log.
  */
-export async function cleanUp(c: Ctx): Promise<void> {
-  const db = drizzle(c.env.DB);
+export async function cleanUp(DB: D1Database): Promise<void> {
+  const db = drizzle(DB);
   const now = Date.now();
   const [stale] = await db.batch([
     db.delete(authChallenges).where(lt(authChallenges.expiresAt, now)).returning(),
-    deleteOldLimits(c, now),
+    deleteOldLimits(DB, now),
   ]);
   for (const row of stale) {
     if (row.kind === 'opaque_login' && !row.consumedAt) {
-      const detail = { stage: 'opaque', reason: 'unfinished', from: row.ip ?? 'unknown' };
-      await auditEvent(c, 'auth.login.failed', { userId: row.userId, detail });
+      const detail = { stage: 'opaque', reason: 'unfinished' };
+      const from = { ip: row.ip, country: null, userAgent: null };
+      await insertEvent(DB, 'auth.login.failed', { userId: row.userId, detail }, from);
     }
   }
 }

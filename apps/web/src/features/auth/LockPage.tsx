@@ -3,11 +3,11 @@ import { type SubmitEvent, useEffect, useState } from 'react';
 import { Button, CardPage, ErrorNote, Heading, PasswordField } from '../../components/ui.tsx';
 import { messageOf } from '../../lib/errors.ts';
 import { type LockReason, useSession } from '../../lib/session.ts';
-import { preload, signOut, unlock } from './vault-session.ts';
+import { PasskeyCancelled, preload, signOut, unlock } from './vault-session.ts';
 
 const REASON: Record<LockReason, string> = {
   manual: 'You locked it.',
-  idle: 'Locked after 5 minutes of inactivity.',
+  idle: 'Locked because you were away.',
   hidden: 'Locked because this tab was in the background.',
   sleep: 'Locked because this device went to sleep. You will also need your passkey.',
   reload: 'The page was reloaded, so your keys were wiped.',
@@ -29,7 +29,12 @@ export function LockPage() {
     try {
       await unlock(password.value);
     } catch (failure) {
-      setError(messageOf(failure));
+      const noPasskey = failure instanceof PasskeyCancelled;
+      setError(
+        noPasskey
+          ? 'Unlocking needs your passkey now. Without it, sign out and sign in with a code.'
+          : messageOf(failure),
+      );
       setBusy(false);
       password.value = '';
       password.focus();

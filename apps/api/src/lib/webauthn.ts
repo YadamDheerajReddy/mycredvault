@@ -23,8 +23,13 @@ const userPasskeys = (c: Ctx, userId: string) =>
 
 type Payload = { challenge: string };
 
-export async function startPasskeyRegistration(c: Ctx, user: { id: string; email: string }) {
-  const existing = await userPasskeys(c, user.id);
+export async function startPasskeyRegistration(
+  c: Ctx,
+  user: { id: string; email: string },
+  /** True when the new passkey takes the place of all others. */
+  replaces = false,
+) {
+  const existing = replaces ? [] : await userPasskeys(c, user.id);
   const options = await generateRegistrationOptions({
     rpName: 'MyCredVault',
     rpID: c.env.RP_ID,

@@ -12,7 +12,9 @@ import { messageOf } from '../../lib/errors.ts';
 import { checkStrength } from '../auth/strength.ts';
 import { Generator } from '../generator/Generator.tsx';
 import { keep } from '../generator/options.ts';
+import { TotpInput } from '../authenticator/TotpInput.tsx';
 import { ConflictDialog } from './ConflictDialog.tsx';
+import { CustomFields } from './CustomFields.tsx';
 import {
   type Field,
   formFields,
@@ -118,18 +120,22 @@ function EditorForm({ type, existing }: { type: ItemType; existing?: VaultItem }
             Your unsaved changes were kept while the vault was locked.
           </p>
         )}
-        {formFields(type).map((field, i) => (
-          <FieldInput
-            key={field.name}
-            autoFocus={i === 0}
-            initial={initial[field.name] ?? ''}
-            field={
-              field.name === 'folderId'
-                ? { ...field, options: Object.fromEntries(folders.map((f) => [f.id, f.name])) }
-                : field
-            }
-          />
-        ))}
+        {formFields(type).map((field, i) => {
+          const { name } = field;
+          const value = initial[name] ?? '';
+          if (field.kind === 'custom') {
+            return <CustomFields key={name} name={name} initial={value} />;
+          }
+          const options = Object.fromEntries(folders.map((f) => [f.id, f.name]));
+          return (
+            <FieldInput
+              key={name}
+              autoFocus={i === 0}
+              initial={value}
+              field={name === 'folderId' ? { ...field, options } : field}
+            />
+          );
+        })}
         <ErrorNote>{error}</ErrorNote>
         <div className="flex gap-3">
           <Button type="submit" busy={busy}>
@@ -173,7 +179,7 @@ function FieldInput({ field, initial, autoFocus }: InputProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [shown, setShown] = useState(false);
-  const hidden = kind === 'secret';
+  const hidden = kind === 'secret' || kind === 'secretText';
   const shared = {
     id,
     name,
@@ -210,6 +216,15 @@ function FieldInput({ field, initial, autoFocus }: InputProps) {
     setGenerating(false);
   };
 
+  const reveal = hidden && (
+    <Button
+      variant="secondary"
+      aria-label={`${shown ? 'Hide' : 'Show'} ${label}`}
+      onClick={() => setShown(!shown)}
+    >
+      {shown ? <EyeOff size={18} /> : <Eye size={18} />}
+    </Button>
+  );
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className={LABEL}>
@@ -225,13 +240,19 @@ function FieldInput({ field, initial, autoFocus }: InputProps) {
             </option>
           ))}
         </select>
-      ) : kind === 'multiline' || kind === 'lines' ? (
-        <textarea
-          {...shared}
-          maxLength={maxLength}
-          rows={kind === 'lines' ? 2 : 4}
-          className={`${INPUT} py-2.5`}
-        />
+      ) : kind === 'totp' ? (
+        <TotpInput {...shared} />
+      ) : kind === 'multiline' || kind === 'lines' || kind === 'secretText' ? (
+        <div className="flex items-start gap-2">
+          <textarea
+            {...shared}
+            maxLength={maxLength ?? 10_000}
+            rows={kind === 'lines' ? 2 : 4}
+            spellCheck={kind === 'multiline' && name === 'notes'}
+            className={`${INPUT} py-2.5 ${hidden ? 'font-mono text-sm' : ''} ${hidden && !shown ? 'masked' : ''}`}
+          />
+          {reveal}
+        </div>
       ) : (
         <div className="flex gap-2">
           <input
@@ -249,15 +270,7 @@ function FieldInput({ field, initial, autoFocus }: InputProps) {
             autoCorrect="off"
             className={`${INPUT} ${hidden || kind === 'digits' ? 'font-mono' : ''} ${hidden && !shown ? 'masked' : ''}`}
           />
-          {hidden && (
-            <Button
-              variant="secondary"
-              aria-label={`${shown ? 'Hide' : 'Show'} ${label}`}
-              onClick={() => setShown(!shown)}
-            >
-              {shown ? <EyeOff size={18} /> : <Eye size={18} />}
-            </Button>
-          )}
+          {reveal}
           {canGenerate && (
             <Button variant="secondary" onClick={() => setGenerating(true)}>
               <WandSparkles aria-hidden="true" size={18} /> Generate

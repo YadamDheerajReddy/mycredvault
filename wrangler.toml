@@ -9,7 +9,8 @@ minify = true # less code to load when the Worker starts (10 ms CPU limit)
 
 # Public values. `pnpm local` writes local ones to .dev.vars.
 # The secrets OPAQUE_SERVER_SETUP, SETUP_TOKEN and TURNSTILE_SECRET are created
-# once with `pnpm secrets:prod`.
+# once with `pnpm secrets:prod`. TOTP_SEAL_KEY, RESEND_API_KEY and ALERT_EMAIL are
+# optional and come from `pnpm secrets:extra`.
 [vars]
 APP_ORIGIN = "https://mycredvault.dheerajr205.workers.dev"
 RP_ID = "mycredvault.dheerajr205.workers.dev"
@@ -29,7 +30,6 @@ database_name = "mcv-db"
 database_id = "0874cbdd-fa47-4e6b-9b6f-1882dfad6613"
 migrations_dir = "apps/api/migrations"
 
-# Needs R2 activated on the account (Cloudflare asks for a payment method).
-# [[r2_buckets]]
-# binding = "FILES"
-# bucket_name = "mcv-files"
+# Clean-up (apps/api/src/jobs.ts), every hour.
+[triggers]
+crons = ["7 * * * *"]

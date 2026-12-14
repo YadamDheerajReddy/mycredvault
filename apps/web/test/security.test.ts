@@ -41,6 +41,9 @@ const login = (id: string, password?: string, more: object = {}) => ({
   item: { ...base, type: 'login', urls: [], password, ...more } as Item,
 });
 
+const OK = { onlyPasskey: false, noBackup: false };
+const ONE_KEY = { onlyPasskey: true, noBackup: false };
+
 describe('password health', () => {
   const items = [
     login('a', 'same'),
@@ -74,26 +77,29 @@ describe('password health', () => {
   });
 
   it('turns them into a score', () => {
-    expect(scoreOf(health, false)).toBe(100 - 8 - 2 * 3 - 4 - 1);
-    expect(scoreOf(health, true)).toBe(76);
+    expect(scoreOf(health, OK)).toBe(100 - 8 - 2 * 3 - 4 - 1);
+    expect(scoreOf(health, ONE_KEY)).toBe(76);
+    expect(scoreOf(health, { onlyPasskey: true, noBackup: true })).toBe(66);
     const many: Health = {
       ...health,
       weak: new Set(Array.from({ length: 99 }, (_, i) => String(i))),
     };
-    expect(scoreOf(many, false)).toBe(100 - 8 - 6 - 40 - 1);
+    expect(scoreOf(many, OK)).toBe(100 - 8 - 6 - 40 - 1);
     expect([90, 89, 75, 50, 49].map(gradeOf)) //
       .toEqual(['Excellent', 'Good', 'Good', 'Fair', 'At risk']);
   });
 
   it('suggests what helps most', () => {
-    expect(fixNext(health, true)).toEqual({ problem: 'breached', points: 8 });
+    expect(fixNext(health, ONE_KEY)).toEqual({ problem: 'breached', points: 8 });
     const none = new Set<string>();
     const clean: Health = { breached: none, reused: none, weak: none, old: none };
-    expect(fixNext(clean, true)).toEqual({ problem: 'passkey', points: 5 });
-    expect(fixNext(clean, false)).toBeNull();
+    expect(fixNext(clean, ONE_KEY)).toEqual({ problem: 'passkey', points: 5 });
+    const both = { onlyPasskey: true, noBackup: true };
+    expect(fixNext(clean, both)).toEqual({ problem: 'backup', points: 10 });
+    expect(fixNext(clean, OK)).toBeNull();
     // Nothing to gain at 0 points, but still something to fix.
     const all = new Set(Array.from({ length: 99 }, (_, i) => String(i)));
-    expect(fixNext({ breached: all, reused: all, weak: all, old: all }, false)).not.toBeNull();
+    expect(fixNext({ breached: all, reused: all, weak: all, old: all }, OK)).not.toBeNull();
   });
 
   it('filters the list', () => {

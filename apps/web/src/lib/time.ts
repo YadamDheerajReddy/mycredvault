@@ -1,3 +1,9 @@
+export const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' });
+export const dateTime = new Intl.DateTimeFormat('en-IN', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
 const UNITS = [
   ['year', 365 * 24 * 3600],
   ['month', 30 * 24 * 3600],

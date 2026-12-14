@@ -1,8 +1,10 @@
 import { uuidv7 } from '@mcv/shared';
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { devices, sessions, users } from '../db/schema.ts';
+import { alert } from './alerts.ts';
 import { auditEvent } from './audit.ts';
 import { client, type Ctx, deviceLabel } from './http.ts';
 import { randomToken, sha256 } from './tokens.ts';
@@ -36,8 +38,20 @@ const setSessionCookie = (c: Ctx, token: string, expiresAt: number) =>
     maxAge: Math.floor((expiresAt - Date.now()) / 1000),
   });
 
-/** Call only right after a passkey check. */
-export async function createSession(c: Ctx, userId: string, deviceId: string, isFirst = false) {
+type Origin = {
+  deviceId: string;
+  /** False for a code: it opens the vault, but sensitive actions still need a passkey. */
+  byPasskey: boolean;
+  /** The device that created the account is not worth an alert. */
+  isFirst?: boolean;
+};
+
+/** Call only right after the second factor was checked. */
+export async function createSession(
+  c: Ctx,
+  { id: userId, email }: { id: string; email: string },
+  { deviceId, byPasskey, isFirst = false }: Origin,
+) {
   const db = drizzle(c.env.DB);
   const now = Date.now();
   const from = client(c);
@@ -66,11 +80,12 @@ export async function createSession(c: Ctx, userId: string, deviceId: string, is
     createdAt: now,
     lastActiveAt: now,
     expiresAt,
-    stepupUntil: now + STEPUP_MS,
+    stepupUntil: byPasskey ? now + STEPUP_MS : now,
   });
   if (device.id === newDeviceId && !isFirst) {
     const detail = { deviceLabel: label };
     await auditEvent(c, 'auth.new_device', { userId, sessionId: id, detail });
+    alert(c, 'auth.new_device', { id: userId, email });
   }
   setSessionCookie(c, token, expiresAt);
   return id;
@@ -116,18 +131,33 @@ export async function stepUp(c: Ctx, session: Session): Promise<number> {
   return stepupUntil;
 }
 
+/** Ends this session. */
 export async function revokeSession(c: Ctx, session: Session, reason: string): Promise<void> {
-  const db = drizzle(c.env.DB);
-  await db.batch([
-    db
-      .update(sessions)
-      .set({ revokedAt: Date.now(), revokeReason: reason })
-      .where(eq(sessions.id, session.id)),
-    auditEvent(c, 'session.revoked', {
-      userId: session.user.id,
-      sessionId: session.id,
-      detail: { reason },
-    }),
+  const { id: sessionId, user } = session;
+  await drizzle(c.env.DB).batch([
+    endSessions(c, user.id, reason, eq(sessions.id, sessionId)),
+    auditEvent(c, 'session.revoked', { userId: user.id, sessionId, detail: { reason } }),
   ]);
-  deleteCookie(c, COOKIE, { prefix: 'host', path: '/', secure: true });
+  forgetCookie(c);
 }
+
+/** Ends the sessions of a user: all of them, or those that match. A statement to run. */
+export const endSessions = (c: Ctx, userId: string, reason: string, which?: SQL) =>
+  drizzle(c.env.DB)
+    .update(sessions)
+    .set({ revokedAt: Date.now(), revokeReason: reason })
+    .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt), which))
+    .returning({ id: sessions.id });
+export const exceptSession = (id: string) => ne(sessions.id, id);
+
+export const forgetCookie = (c: Ctx) =>
+  deleteCookie(c, COOKIE, { prefix: 'host', path: '/', secure: true });
+
+/** Sessions that still work. */
+export const liveSessions = (userId: string, now = Date.now()) =>
+  and(
+    eq(sessions.userId, userId),
+    isNull(sessions.revokedAt),
+    gt(sessions.expiresAt, now),
+    gt(sessions.lastActiveAt, now - IDLE_MS),
+  );

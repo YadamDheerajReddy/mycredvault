@@ -4,6 +4,7 @@ import {
   type InputHTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
+  type SelectHTMLAttributes,
   useId,
   useState,
 } from 'react';
@@ -135,6 +136,29 @@ export function TextField({ label, mono = false, className = '', ...props }: Inp
         {label}
       </label>
       <input id={id} className={`${INPUT} ${mono ? 'font-mono' : ''} ${className}`} {...props} />
+    </div>
+  );
+}
+
+type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
+  label: string;
+  options: Record<string | number, string>;
+};
+
+export function SelectField({ label, options, ...props }: SelectProps) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className={LABEL}>
+        {label}
+      </label>
+      <select id={id} className={INPUT} {...props}>
+        {Object.entries(options).map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

@@ -5,17 +5,14 @@ import {
   ArchiveRestore,
   CalendarClock,
   CopyPlus,
-  ExternalLink,
-  Eye,
-  EyeOff,
+  History,
   Pencil,
   RotateCcw,
   ScanEye,
   Star,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { CopyButton } from '../../components/CopyButton.tsx';
+import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ConfirmDialog } from '../../components/Dialog.tsx';
 import { showToast } from '../../components/toast.tsx';
@@ -23,11 +20,15 @@ import { Shimmer } from '../../components/Shimmer.tsx';
 import { StrengthMeter } from '../../components/StrengthMeter.tsx';
 import { Button, BUTTON, BUTTON_BASE, IconButton } from '../../components/ui.tsx';
 import { messageOf } from '../../lib/errors.ts';
+import { dateTime } from '../../lib/time.ts';
 import { withStepUp } from '../auth/vault-session.ts';
 import { useHealth } from '../security/health.ts';
 import { CardVisual } from './CardVisual.tsx';
 import { expiryOf } from './expiry.ts';
-import { type Field, formFields, safeUrl, toValues, TYPES } from './item-types.ts';
+import { Attachments } from './Attachments.tsx';
+import { FieldRow } from './FieldRow.tsx';
+import { HistoryDialog } from './HistoryDialog.tsx';
+import { shownFields, TYPES } from './item-types.ts';
 import { Monogram } from './Monogram.tsx';
 import {
   changeItem,
@@ -39,9 +40,6 @@ import {
   type VaultItem,
 } from './store.ts';
 import { XRay } from './XRay.tsx';
-
-const REVEAL_MS = 30_000;
-const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Runs a change and reports the result as a toast. */
 async function run(action: () => Promise<void>, done?: () => void): Promise<void> {
@@ -71,23 +69,21 @@ function Detail({ entry }: { entry: VaultItem }) {
   const navigate = useNavigate();
   const readOnly = useVault((state) => state.tamper !== null);
   const folders = useVault((state) => state.folders);
-  const [dialog, setDialog] = useState<'trash' | 'forever' | null>(null);
+  const [dialog, setDialog] = useState<'trash' | 'forever' | 'history' | null>(null);
   const [xray, setXray] = useState(false);
   const score = useHealth(({ scores }) => scores.get(id));
   const expiry = expiryOf(item);
   const trashed = item.trashedAt !== undefined;
-  const values = toValues(item);
   const folder = folders.find((each) => each.id === item.folderId);
-  const fields = formFields(item.type).filter(
-    ({ name }) => values[name] && !['title', 'folderId', 'tags'].includes(name),
-  );
+  const fields = shownFields(item);
   const toList = () => void navigate(`/app/vault${search}`);
 
   const duplicate = async () => {
     const copyId = uuidv7();
     const now = Date.now();
-    const copy = { ...item, title: `${item.title} (copy)`, createdAt: now, updatedAt: now };
-    await saveItem(copyId, 0, copy);
+    // The files belong to the original.
+    const copy = { ...item, title: `${item.title} (copy)`, attachments: [] };
+    await saveItem(copyId, 0, { ...copy, createdAt: now, updatedAt: now });
     await navigate(`/app/vault/${copyId}${search}`);
     showToast('Duplicated');
   };
@@ -128,19 +124,14 @@ function Detail({ entry }: { entry: VaultItem }) {
         )}
       </header>
 
-      <div className={xray ? 'grid items-start gap-5 @xl:grid-cols-2' : 'contents'}>
+      <div className={xray ? 'grid grid-cols-1 items-start gap-5 @xl:grid-cols-2' : 'contents'}>
         <div className="flex min-w-0 flex-col gap-5">
           {xray && <h2 className="font-semibold text-accent">What you see</h2>}
           {item.type === 'card' && <CardVisual card={item} />}
           {fields.length > 0 && (
             <dl className="card divide-y divide-line">
-              {fields.map((field) => (
-                <FieldRow
-                  key={field.name}
-                  field={field}
-                  value={values[field.name] ?? ''}
-                  shimmer={saved}
-                >
+              {fields.map(({ field, value }) => (
+                <FieldRow key={field.name} field={field} value={value} shimmer={saved}>
                   {field.name === 'password' && score !== undefined && (
                     <div className="max-w-72 pt-2">
                       <StrengthMeter score={score} />
@@ -153,6 +144,8 @@ function Detail({ entry }: { entry: VaultItem }) {
         </div>
         {xray && <XRay id={id} revision={revision} />}
       </div>
+
+      <Attachments itemId={id} ids={item.attachments} readOnly={readOnly || trashed} />
 
       {!readOnly && (
         <div className="flex flex-wrap gap-2">
@@ -199,6 +192,11 @@ function Detail({ entry }: { entry: VaultItem }) {
                 )}
                 {item.archived ? 'Unarchive' : 'Archive'}
               </Button>
+              {revision > 1 && (
+                <Button variant="secondary" onClick={() => setDialog('history')}>
+                  <History aria-hidden="true" size={18} /> History
+                </Button>
+              )}
               <Button variant="secondary" onClick={() => setDialog('trash')}>
                 <Trash2 aria-hidden="true" size={18} /> Delete
               </Button>
@@ -222,6 +220,7 @@ function Detail({ entry }: { entry: VaultItem }) {
         </button>
       </footer>
 
+      {dialog === 'history' && <HistoryDialog entry={entry} onClose={() => setDialog(null)} />}
       {dialog === 'trash' && (
         <ConfirmDialog
           title="Move this item to the trash?"
@@ -250,80 +249,10 @@ function Detail({ entry }: { entry: VaultItem }) {
             showToast('Deleted');
           }}
         >
-          The item and its earlier versions will be gone. This cannot be undone, and you may need to
-          confirm with your passkey.
+          The item, its files and its earlier versions will be gone. This cannot be undone, and you
+          may need to confirm with your passkey.
         </ConfirmDialog>
       )}
     </article>
-  );
-}
-
-const DOTS = '••••••••';
-
-/** One value with its actions. Secrets always show 8 dots, so their length stays private. */
-type RowProps = { field: Field; value: string; shimmer: boolean; children?: React.ReactNode };
-
-function FieldRow({ field, value, shimmer, children }: RowProps) {
-  const { label, kind, options } = field;
-  const secret = kind === 'secret' || kind === 'digits';
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    if (!shown) return;
-    const timer = setTimeout(() => setShown(false), REVEAL_MS);
-    return () => clearTimeout(timer);
-  }, [shown]);
-
-  let text = options?.[value] ?? value;
-  if (kind === 'date') text = value.split('-').reverse().join('/');
-  if (kind === 'digits') {
-    text = shown ? value.replace(/(.{4})(?=.)/g, '$1 ') : `•••• •••• ${value.slice(-4)}`;
-  } else if (secret && !shown) text = DOTS;
-
-  return (
-    // Only dt and dd may be in here, so the buttons are a second dd, placed beside the value.
-    <div className={`relative py-3.5 pl-4 ${secret ? 'pr-26' : 'pr-15'}`}>
-      <dt className="text-[13px] leading-5 text-fg-secondary">{label}</dt>
-      <dd>
-        {kind === 'lines' ? (
-          value.split('\n').map((line) => <Website key={line} text={line} />)
-        ) : (
-          <span
-            // A new key restarts the animation when the value is revealed.
-            key={String(shown)}
-            className={`inline-block max-w-full break-words whitespace-pre-wrap ${secret ? 'font-mono text-sm leading-6 font-medium' : ''} ${shown ? 'motion-safe:animate-reveal' : ''}`}
-          >
-            {secret ? text : <Shimmer text={text} on={shimmer} />}
-          </span>
-        )}
-        {children}
-      </dd>
-      <dd className="absolute top-2.5 right-2 flex gap-2">
-        {secret && (
-          <IconButton
-            label={`${shown ? 'Hide' : 'Show'} ${label}`}
-            onClick={() => setShown(!shown)}
-          >
-            {shown ? <EyeOff size={18} /> : <Eye size={18} />}
-          </IconButton>
-        )}
-        {kind !== 'lines' && <CopyButton label={`Copy ${label}`} value={value} />}
-      </dd>
-    </div>
-  );
-}
-
-function Website({ text }: { text: string }) {
-  const url = safeUrl(text);
-  if (!url) return <span className="block">{text}</span>;
-  return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="flex items-center gap-1.5 text-accent underline-offset-4 hover:underline"
-    >
-      <span className="min-w-0 break-all">{text}</span>
-      <ExternalLink aria-label="(opens in a new tab)" size={14} className="shrink-0" />
-    </a>
   );
 }

@@ -1,13 +1,36 @@
-import { KeyRound } from 'lucide-react';
-import { type SubmitEvent, useEffect, useState } from 'react';
+import type { Prefs } from '@mcv/shared/vault';
+import { type ReactNode, useState } from 'react';
+import { CLIPBOARD_SECONDS } from '../../components/CopyButton.tsx';
+import { SubNav } from '../../components/SubNav.tsx';
 import { showToast } from '../../components/toast.tsx';
-import { Button, Choice, ErrorNote, Keys, TextField } from '../../components/ui.tsx';
+import { Choice, ErrorNote, Keys, SelectField } from '../../components/ui.tsx';
 import { messageOf } from '../../lib/errors.ts';
+import { usePrefs } from '../../lib/prefs.ts';
 import { setTheme, THEMES, useTheme } from '../../lib/theme.ts';
-import { loadPasskeys, usePasskeys } from '../auth/passkeys.ts';
-import { addPasskey } from '../auth/vault-session.ts';
+import { ExportSection } from '../transfer/ExportSection.tsx';
+import { ImportSection } from '../transfer/ImportSection.tsx';
+import { changePrefs, useVault } from '../vault/store.ts';
 
-const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' });
+const LINKS: [string, string][] = [
+  ['/app/settings', 'General'],
+  ['/app/settings/account', 'Account'],
+  ['/app/settings/data', 'Import & export'],
+];
+
+export function SettingsLayout({ children }: { children: ReactNode }) {
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-10 p-5 sm:p-8">
+      <header className="flex flex-col gap-4">
+        <h1 className="heading-1">Settings</h1>
+        <SubNav label="Settings" links={LINKS} />
+      </header>
+      {children}
+    </div>
+  );
+}
+
+const AUTO_LOCK = { 1: '1 minute', 5: '5 minutes', 15: '15 minutes', 30: '30 minutes' };
+const HIDDEN_LOCK = { 0: 'At once', 60: 'After 1 minute', 300: 'After 5 minutes' };
 
 const SHORTCUTS: [keys: string, text: string][] = [
   ['Ctrl K', 'Search everything, or run a command'],
@@ -21,80 +44,60 @@ const SHORTCUTS: [keys: string, text: string][] = [
   ['L', 'Lock the vault'],
 ];
 
-/** /app/settings. The other settings arrive in Phase 5. */
-export function SettingsPage() {
-  const passkeys = usePasskeys((state) => state.passkeys);
+/** /app/settings */
+export function GeneralSettings() {
   const theme = useTheme((state) => state.theme);
-  const [busy, setBusy] = useState(false);
+  const prefs = usePrefs();
+  const readOnly = useVault((state) => state.tamper !== null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    loadPasskeys().catch((failure: unknown) => setError(messageOf(failure)));
-  }, []);
-
-  const add = async (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    setBusy(true);
+  const change = async (part: Partial<Prefs>) => {
     setError('');
     try {
-      await addPasskey((new FormData(form).get('name') as string).trim());
-      form.reset();
-      await loadPasskeys();
-      showToast('Passkey added');
+      await changePrefs(part);
+      showToast('Saved');
     } catch (failure) {
       setError(messageOf(failure));
     }
-    setBusy(false);
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-10 p-5 sm:p-8">
-      <h1 className="heading-1">Settings</h1>
+    <SettingsLayout>
       <section className="flex flex-col gap-4">
         <h2 className="heading-2">Appearance</h2>
         <Choice label="Theme" options={THEMES} value={theme} onChange={setTheme} />
         <p className="small text-fg-secondary">Saved on this device only.</p>
       </section>
       <section className="flex flex-col gap-4">
-        <h2 className="heading-2">Passkeys</h2>
-        <p className="text-pretty text-fg-secondary">
-          You need one of these, plus your master password, to sign in. Keep at least two on
-          different devices, such as this computer and your phone.
-        </p>
-        <ul className="card divide-y divide-line">
-          {passkeys?.map(({ id, name, synced, createdAt, lastUsedAt }) => (
-            <li key={id} className="flex items-center gap-3 px-4 py-3">
-              <KeyRound aria-hidden="true" size={18} className="shrink-0 text-accent" />
-              <div className="min-w-0">
-                <p className="truncate font-medium">{name}</p>
-                <p className="text-[13px] leading-5 text-fg-secondary">
-                  {synced ? 'Synced between your devices' : 'Only on one device'} · Added{' '}
-                  {date.format(createdAt)} ·{' '}
-                  {lastUsedAt ? `Last used ${date.format(lastUsedAt)}` : 'Not used yet'}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <form onSubmit={(event) => void add(event)} className="flex flex-col gap-4">
-          <TextField
-            label="Name for the new passkey"
-            name="name"
-            placeholder="My phone"
-            maxLength={50}
-            autoComplete="off"
-            required
+        <h2 className="heading-2">Locking</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <SelectField
+            label="Lock when you are away for"
+            options={AUTO_LOCK}
+            value={prefs.autoLockMin}
+            disabled={readOnly}
+            onChange={(event) => void change({ autoLockMin: Number(event.target.value) })}
           />
-          <ErrorNote>{error}</ErrorNote>
-          <Button type="submit" busy={busy} className="self-start">
-            Add a passkey
-          </Button>
-          <p className="text-[13px] leading-5 text-fg-secondary">
-            You confirm with a passkey you already have, then create the new one. To use your phone,
-            choose “phone or tablet” in the browser’s window and scan the code.
-          </p>
-        </form>
+          <SelectField
+            label="Lock when the tab is in the background"
+            options={HIDDEN_LOCK}
+            value={prefs.hiddenLockSec}
+            disabled={readOnly}
+            onChange={(event) => void change({ hiddenLockSec: Number(event.target.value) })}
+          />
+          <SelectField
+            label="Clear a copied secret after"
+            options={CLIPBOARD_SECONDS}
+            value={prefs.clipboardClearSec}
+            disabled={readOnly}
+            onChange={(event) => void change({ clipboardClearSec: Number(event.target.value) })}
+          />
+        </div>
+        <ErrorNote>{error}</ErrorNote>
+        <p className="small text-pretty text-fg-secondary">
+          Saved in your vault, encrypted, for all your devices. The vault always locks when your
+          device goes to sleep.
+        </p>
       </section>
       <section className="flex flex-col gap-4 max-md:hidden">
         <h2 className="heading-2">Keyboard shortcuts</h2>
@@ -109,6 +112,14 @@ export function SettingsPage() {
           ))}
         </dl>
       </section>
-    </div>
+    </SettingsLayout>
   );
 }
+
+/** /app/settings/data */
+export const DataSettings = () => (
+  <SettingsLayout>
+    <ImportSection />
+    <ExportSection />
+  </SettingsLayout>
+);

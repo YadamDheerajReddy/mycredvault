@@ -16,7 +16,7 @@ export const itemId = z
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-const envelope = z
+export const envelope = z
   .string()
   .max(MAX_ENVELOPE_CHARS)
   .regex(/^\{"v":1,"alg":"xc20p","n":"[\w-]{32}","ct":"[\w-]+"\}$/);
@@ -69,6 +69,14 @@ export const tamperBody = z.strictObject({
   actual: count,
 });
 
+export const EXPORT_FORMATS = ['mcv', 'csv', 'json'] as const;
+export const IMPORT_SOURCES = ['bitwarden', 'browser', 'csv', 'mcv'] as const;
+/** Only for the activity log. */
+export const exportLogBody = z.strictObject({ format: z.enum(EXPORT_FORMATS) });
+export const importLogBody = z.strictObject({ source: z.enum(IMPORT_SOURCES), count });
+
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+export type ImportSource = (typeof IMPORT_SOURCES)[number];
 export type BatchBody = z.output<typeof batchBody>;
 export type VaultOp = BatchBody['ops'][number];
 export type TamperReport = z.output<typeof tamperBody>;

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { type BrowserContext, type CDPSession, expect, type Page, test } from '@playwright/test';
@@ -14,6 +14,8 @@ const WRONG = 'this is not the password';
 let context: BrowserContext;
 let page: Page;
 let cdp: CDPSession;
+/** Saved during setup, used at the end. */
+let recoveryKey = '';
 const problems: string[] = [];
 const sent: string[] = [];
 const shot = async (name: string) =>
@@ -47,7 +49,13 @@ async function accessible(name: string) {
     expect(found, `${name}, ${theme}`).toEqual([]);
   }
 }
-const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+/** The width of the page, plus whatever is cut off at the right of the main area. */
+const width = () =>
+  page.evaluate(() => {
+    const main = document.querySelector('#detail');
+    const hidden = main ? main.scrollWidth - main.clientWidth : 0;
+    return document.documentElement.scrollWidth + hidden;
+  });
 
 const authenticator = (transport: 'internal' | 'usb') => ({
   protocol: 'ctap2' as const,
@@ -136,6 +144,7 @@ test('closing the page before saving the Recovery Key makes a new one', async ()
   const groups = page.locator('[data-group]');
   await expect(groups).toHaveText(Array(13).fill(/^[0-9A-Z]{4}$/) as RegExp[]);
   const [third, ninth] = [await groups.nth(2).innerText(), await groups.nth(8).innerText()];
+  recoveryKey = (await groups.allInnerTexts()).join(' ');
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -182,9 +191,11 @@ const CARD = '4929381332664295';
 
 const option = (name: string) => page.getByRole('link', { name, exact: true });
 const item = (name: string, where = page) => where.getByRole('link', { name: new RegExp(name) });
-const toast = (text: string) => expect(page.getByRole('status').getByText(text)).toBeVisible();
+const toast = (text: string | RegExp) =>
+  expect(page.getByRole('status').getByText(text)).toBeVisible();
 
 async function newItem(type: string, fields: Record<string, string>) {
+  await expect(page.getByRole('dialog')).toHaveCount(0); // it would keep the key
   await page.keyboard.press('n');
   await option(type).click();
   for (const [label, value] of Object.entries(fields)) {
@@ -470,7 +481,7 @@ test('the Security Score finds weak, reused and breached passwords', async () =>
   await expect(tile('Reused')).toContainText('2');
   await expect(tile('Weak')).toContainText('2');
   await expect(tile('Breached')).toContainText('Not checked yet');
-  await expect(page.getByRole('img', { name: /Security Score 86 out of 100/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Security Score 76 out of 100/ })).toBeVisible();
 
   const hash = createHash('sha1').update(leaked).digest('hex').toUpperCase();
   const asked: string[] = [];
@@ -498,10 +509,176 @@ test('the Security Score finds weak, reused and breached passwords', async () =>
   }
 });
 
+/** Goes to a page without loading the app again, which would lock the vault. */
+const open = (path: string) =>
+  page.evaluate((to) => {
+    history.pushState(null, '', to);
+    dispatchEvent(new PopStateEvent('popstate', { state: null }));
+  }, path);
+const PAGES = [
+  '/app/authenticator',
+  '/app/security/sessions',
+  '/app/security/activity',
+  '/app/settings/account',
+  '/app/settings/data',
+];
+
+/** The code an authenticator app would show (RFC 6238). */
+function totp(secret: string, at = Date.now()): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...secret].map((c) => alphabet.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
+  const hash = createHmac('sha1', key).update(counter).digest();
+  const number = hash.readUInt32BE((hash.at(-1) ?? 0) & 15) & 0x7fffffff;
+  return String(number % 1_000_000).padStart(6, '0');
+}
+const SEED = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+
+test('the other types of item, and the owner’s own fields', async () => {
+  await newItem('Bank account', {
+    'Title *': `${CANARY} bank`,
+    'Bank *': `${CANARY} bank`,
+    'Account number *': `${CANARY} account`,
+    'UPI ID': `${CANARY}@upi`,
+  });
+  await newItem('SSH key', {
+    'Title *': `${CANARY} ssh`,
+    'Private key *': `${CANARY}\nprivate`,
+    'Public key': `${CANARY} public`,
+  });
+  await newItem('Licence', {
+    'Title *': `${CANARY} licence`,
+    'Product *': 'Editor',
+    'Licence key *': `${CANARY} key`,
+  });
+  await newItem('Document', { 'Title *': `${CANARY} document` });
+
+  await page.keyboard.press('n');
+  await option('Wi-Fi').click();
+  const main = page.locator('#detail');
+  await main.getByLabel('Title *').fill(`${CANARY} wifi`);
+  await main.getByLabel('Network name *').fill(`${CANARY} net`);
+  await click('Add a field');
+  await main.getByLabel('Name of field 1').fill(`${CANARY} field`);
+  await main.getByLabel('Kind of field 1').selectOption('hidden');
+  await main.getByLabel('Value of field 1').fill(`${CANARY} hidden`);
+  await accessible('custom-fields');
+  await click('Save');
+  await expect(main.getByText(`${CANARY} field`)).toBeVisible();
+  await expect(main.getByText(`${CANARY} hidden`)).toHaveCount(0);
+  await click(`Show ${CANARY} field`);
+  await expect(main.getByText(`${CANARY} hidden`)).toBeVisible();
+});
+
+test('one-time codes', async () => {
+  await page.getByRole('link', { name: 'Authenticator' }).click();
+  await expect(page.getByText('No codes yet')).toBeVisible();
+  await click('Add a code');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Setup key', { exact: true }).fill('nothing');
+  await dialog.getByLabel('Save it to').selectOption({ label: `${CANARY} login` });
+  await click('Save code');
+  await expect(dialog.getByRole('alert')).toContainText('That is not a setup key');
+  await dialog.getByLabel('Setup key', { exact: true }).fill(SEED.toLowerCase());
+  await accessible('add-code');
+  await click('Save code');
+  const copy = page.getByRole('button', { name: `Copy the code of ${CANARY} login` });
+  await copy.click();
+  const code = await page.evaluate(() => navigator.clipboard.readText());
+  expect([totp(SEED), totp(SEED, Date.now() - 30_000)]).toContain(code);
+  await page
+    .getByRole('link', { name: `${CANARY} login` })
+    .first()
+    .click();
+  await expect(page.locator('#detail').getByText('seconds left')).toBeVisible();
+});
+
+test('earlier versions can be restored', async () => {
+  await page.getByRole('link', { name: /^All items/ }).click();
+  await item(`${CANARY} wifi`).click();
+  await expect(heading(`${CANARY} wifi`)).toBeVisible();
+  await page.keyboard.press('e');
+  await page.getByLabel('Network name *').fill('changed by mistake');
+  await click('Save');
+  await toast('Saved');
+  await click('History');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Different now: Network name').click();
+  await expect(dialog.getByText(`${CANARY} net`)).toBeVisible();
+  await accessible('history');
+  await click('Restore this version');
+  await expect(page.getByText('Version 3')).toBeVisible();
+  await expect(page.locator('#detail').getByText(`${CANARY} net`)).toBeVisible();
+});
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+const BIG = Buffer.concat([Buffer.from(CANARY), randomBytes(1_500_000)]);
+
+test('files are encrypted, and come back the same', async () => {
+  await item(`${CANARY} document`).click();
+  await expect(heading(`${CANARY} document`)).toBeVisible();
+  const main = page.locator('#detail');
+  const input = main.getByLabel('File to attach');
+  await input.setInputFiles({
+    name: `${CANARY}.bin`,
+    mimeType: 'application/octet-stream',
+    buffer: BIG,
+  });
+  await toast('File attached');
+  await expect(main.getByText('1.4 MB')).toBeVisible();
+  await input.setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG });
+  await click('View photo.png');
+  await expect(page.getByRole('img', { name: 'photo.png' })).toHaveJSProperty('naturalWidth', 1);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await accessible('files');
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    click(`Download ${CANARY}.bin`),
+  ]);
+  expect(download.suggestedFilename()).toBe(`${CANARY}.bin`);
+  expect(readFileSync(await download.path()).equals(BIG)).toBe(true);
+});
+
+test('a CSV file is imported once', async () => {
+  await open('/app/settings/data');
+  const csv = `name,url,username,password\n${CANARY} shop,https://shop.example,me,${CANARY} pw\n${CANARY} mail,https://mail.example,me,${CANARY} pw2\n`;
+  const choose = () =>
+    page
+      .getByLabel('File to import')
+      .setInputFiles({ name: 'passwords.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await choose();
+  await expect(heading('Which column is which?')).toBeVisible();
+  await accessible('import-columns');
+  await click('Continue');
+  await expect(heading('Import 2 items?')).toBeVisible();
+  await accessible('import-preview');
+  await click('Import');
+  await toast('Imported 2 items. Now delete the file.');
+  await choose();
+  await click('Continue');
+  await expect(heading('Import 0 items?')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('settings are kept in the vault', async () => {
+  await open('/app/settings');
+  const locking = page.getByLabel('Lock when the tab is in the background');
+  await locking.selectOption('After 5 minutes');
+  await toast('Saved');
+  await expect(locking).toHaveValue('300'); // the next test looks again after an unlock
+});
+
 test('matches the design on every width, in both themes', async () => {
   await page.goto('/app/settings');
   await unlock();
   await expect(heading('Settings')).toBeVisible();
+  await expect(page.getByLabel('Lock when the tab is in the background')).toHaveValue('300');
   await page.getByText('Light', { exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.reload();
@@ -534,7 +711,17 @@ test('matches the design on every width, in both themes', async () => {
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL('/app/vault');
   }
+  for (const size of [375, 1440]) {
+    await page.setViewportSize({ width: size, height: 900 });
+    for (const path of PAGES) {
+      await open(path);
+      await expect(page.locator('#detail').getByRole('heading', { level: 1 })).toBeVisible();
+      expect(await width(), `${path} at ${size}`).toBe(size);
+      await accessible(`${path.slice(5).replace('/', '-')}-${size}`);
+    }
+  }
   await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('link', { name: /^All items/ }).click();
 });
 
 test('a server that hides an item is caught', async () => {
@@ -552,7 +739,7 @@ test('a server that hides an item is caught', async () => {
   await page.unroute('**/api/vault/sync*');
   await click('Lock');
   await unlock();
-  await expect(page.getByText('4 items')).toBeVisible();
+  await expect(page.getByText('11 items')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -589,7 +776,7 @@ test('canary: nothing readable reaches the server', () => {
     }
     db.close();
   }
-  expect(rows).toBe(7); // four items, two in the trash and the list of folders
+  expect(rows).toBe(15); // 11 items, two in the trash, the list of folders and the settings
 });
 
 test('locks by itself when idle or after sleep', async () => {
@@ -600,7 +787,7 @@ test('locks by itself when idle or after sleep', async () => {
   await page.clock.runFor('04:50');
   await expect(heading('All items')).toBeVisible();
   await page.clock.runFor('00:15');
-  await expect(page.getByText('Locked after 5 minutes of inactivity.')).toBeVisible();
+  await expect(page.getByText('Locked because you were away.')).toBeVisible();
 
   await page.clock.resume();
   await unlock();
@@ -620,6 +807,257 @@ test('locks by itself when idle or after sleep', async () => {
   }
   await unlock();
   await expect(heading('All items')).toBeVisible();
+});
+
+/** Each sign-in comes from another address, or the server would slow us down. */
+let address = 1;
+async function signIn(secret = PASSWORD) {
+  await page.unroute('**/api/auth/**');
+  const ip = `203.0.113.${address++}`;
+  await page.route('**/api/auth/**', (route) =>
+    route.continue({ headers: { ...route.request().headers(), 'cf-connecting-ip': ip } }),
+  );
+  await expect(page.getByLabel('Email')).toHaveValue(EMAIL);
+  await submitLogin(secret);
+}
+const dialogButton = (name: string) =>
+  page.getByRole('dialog').getByRole('button', { name, exact: true });
+
+test('a file is deleted only with a passkey', async () => {
+  await item(`${CANARY} document`).click();
+  await expect(heading(`${CANARY} document`)).toBeVisible();
+  await click('Delete photo.png');
+  await click('Delete file');
+  await toast('File deleted');
+  await expect(page.getByText('photo.png')).toHaveCount(0);
+});
+
+test('exports', async () => {
+  await open('/app/settings/data');
+  const save = async () => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      dialogButton('Export').click(),
+    ]);
+    return readFileSync(await file.path(), 'utf8');
+  };
+  await click('Export my vault');
+  await page.getByLabel('Export passphrase').fill('saffron-kettle-orbit-lantern-vivid');
+  await page.getByLabel('Type it again').fill('saffron-kettle-orbit-lantern-vivid');
+  const encrypted = await save();
+  expect(JSON.parse(encrypted)).toMatchObject({ format: 'mcv', v: 1 });
+  expect(encrypted).not.toContain(CANARY);
+
+  await click('Export my vault');
+  await page.getByText('CSV', { exact: true }).click();
+  await page.getByLabel(/to confirm/).fill('yes');
+  await dialogButton('Export').click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('NOT ENCRYPTED');
+  await accessible('export');
+  await page.getByLabel(/to confirm/).fill('NOT ENCRYPTED');
+  const csv = await save();
+  expect(csv).toContain(`${CANARY} shop`);
+  expect(csv).toContain(CARD);
+
+  // The encrypted file opens again.
+  await page.getByLabel('File to import').setInputFiles({
+    name: 'vault.mcv',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(encrypted),
+  });
+  await page.getByLabel('Export passphrase').fill('saffron-kettle-orbit-lantern-vivid');
+  await click('Open');
+  await expect(heading('Import 0 items?')).toBeVisible();
+  await expect(page.getByText(/^11 items looked the same/)).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('signs in with an authenticator app or a backup code', async () => {
+  await open('/app/settings/account');
+  await click('Set up an authenticator app');
+  const dialog = page.getByRole('dialog');
+  await accessible('totp-setup');
+  const secret = (await dialog.locator('.font-mono.break-all').innerText()).replace(/\s/g, '');
+  await dialog.getByLabel('Code from the app').fill('000000');
+  await click('Turn on');
+  await expect(dialog.getByRole('alert')).toContainText("doesn't match");
+  await dialog.getByLabel('Code from the app').fill(totp(secret));
+  await click('Turn on');
+  await expect(heading('Save your backup codes')).toBeVisible();
+  const codes = await dialog.getByRole('listitem').allInnerTexts();
+  expect(codes).toHaveLength(10);
+  await accessible('backup-codes');
+  await click('I have saved them');
+  await expect(page.getByText('On. 10 of 10 backup codes left.')).toBeVisible();
+
+  await passkeyPrompt(false, authenticatorId);
+  await click('Sign out');
+  await signIn();
+  await click('Use an authenticator code');
+  await page.getByLabel('Code', { exact: true }).fill('123456');
+  await click('Open my vault');
+  await expect(page.getByRole('alert')).toContainText("isn't right");
+  await accessible('login-code');
+  await page.getByLabel('Code', { exact: true }).fill(totp(secret, Date.now() + 30_000));
+  await click('Open my vault');
+  await expect(heading('Settings')).toBeVisible();
+
+  await click('Sign out');
+  await signIn();
+  await click('Use a backup code');
+  await page.getByLabel('Backup code').fill((codes[0] ?? '').toLowerCase());
+  await click('Open my vault');
+  await expect(heading('Settings')).toBeVisible();
+  await open('/app/settings/account');
+  await expect(page.getByText('On. 9 of 10 backup codes left.')).toBeVisible();
+
+  // Without the passkey, nothing important can be changed.
+  await click('Turn off');
+  await dialogButton('Turn off').click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('cancelled');
+  await dialogButton('Cancel').click();
+  await passkeyPrompt(true, authenticatorId);
+});
+
+const NEW_PASSWORD = 'walrus-copper-anthem-drizzle-fjord-pixel';
+
+test('the master password can be changed', async () => {
+  await click('Change master password');
+  const dialog = page.getByRole('dialog');
+  const fill = async (current: string) => {
+    await dialog.getByLabel('Current master password').fill(current);
+    await dialog.getByLabel('New master password').fill(NEW_PASSWORD);
+    await dialog.getByLabel('Type it again').fill(NEW_PASSWORD);
+    await click('Change password');
+  };
+  await fill(WRONG);
+  await expect(dialog.getByRole('alert')).toContainText('current password is incorrect');
+  await accessible('change-password');
+  await fill(PASSWORD);
+  await toast('Master password changed. Other devices are signed out.');
+  await click('Lock');
+  await unlock(PASSWORD);
+  await expect(page.getByRole('alert')).toContainText('That password is incorrect.');
+  await unlock(NEW_PASSWORD);
+  await expect(heading('Settings')).toBeVisible();
+});
+
+test('devices can be signed out, one by one or all at once', async ({ browser }) => {
+  const otherContext = await browser.newContext();
+  const other = await otherContext.newPage();
+  const otherCdp = await otherContext.newCDPSession(other);
+  await otherCdp.send('WebAuthn.enable');
+  const { authenticatorId: id } = await otherCdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: authenticator('internal'),
+  });
+  const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
+  for (const each of credentials) {
+    const credential = { ...each, signCount: each.signCount + 1 };
+    await otherCdp.send('WebAuthn.addCredential', { authenticatorId: id, credential });
+  }
+  await other.goto('/');
+  await other.getByLabel('Email').fill(EMAIL);
+  await other.getByLabel('Master password').fill(NEW_PASSWORD);
+  await other.getByRole('button', { name: 'Continue' }).click();
+  await expect(other.getByRole('heading', { name: 'All items' })).toBeVisible();
+
+  await open('/app/security/sessions');
+  await expect(page.getByText('This device')).toBeVisible();
+  await page.getByRole('button', { name: /^Sign out Chrome/ }).click();
+  await toast(/^Chrome on \w+ is signed out/);
+  await expect(page.getByRole('button', { name: /^Sign out Chrome/ })).toHaveCount(0);
+  // Within half a minute, without touching the other device.
+  await expect(other.getByText('Your session has ended.')).toBeVisible({ timeout: 30_000 });
+  await otherContext.close();
+
+  await page.getByRole('link', { name: 'Activity' }).click();
+  await expect(page.getByText('Master password changed')).toBeVisible();
+  await expect(page.getByText('Signed in with a backup code')).toBeVisible();
+
+  // The copy of the passkey was used, so this one has to catch up.
+  await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
+  for (const each of credentials) {
+    const credential = { ...each, signCount: each.signCount + 100 };
+    await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  }
+  await page.getByRole('link', { name: 'Devices' }).click();
+  await click('Panic Lock');
+  await dialogButton('Panic Lock').click();
+  await expect(page.getByText('All devices have been signed out.')).toBeVisible();
+});
+
+test('a forgotten password is replaced with the Recovery Key', async () => {
+  await page.getByRole('link', { name: 'Forgot your master password?' }).click();
+  await accessible('recover-key');
+  const next = page.getByRole('button', { name: 'Continue' });
+  await page
+    .getByLabel('Recovery Key')
+    .fill(recoveryKey.replace(/.$/, (c) => (c === '0' ? '1' : '0')));
+  await next.click();
+  await expect(page.getByRole('alert')).toContainText('typo');
+  await page.getByLabel('Recovery Key').fill(recoveryKey.toLowerCase());
+  await next.click();
+
+  await page.getByText('I lost them all').click();
+  await click('Ask for a new passkey');
+  await expect(page.getByText(/You can register a new passkey from/)).toBeVisible();
+  await accessible('recover-wait');
+  await page.getByText('I have a passkey').click();
+  await page.getByLabel('New master password').fill(PASSWORD);
+  await page.getByLabel('Type it again').fill(PASSWORD);
+  await accessible('recover-password');
+  await next.click();
+  await expect(page.getByText('Your master password was changed.')).toBeVisible();
+
+  await signIn();
+  await expect(heading('Save your Recovery Key')).toBeVisible();
+  const groups = page.locator('[data-group]');
+  await expect(groups).toHaveText(Array(13).fill(/^[0-9A-Z]{4}$/) as RegExp[]);
+  const fresh = await groups.allInnerTexts();
+  expect(fresh.join(' ')).not.toBe(recoveryKey);
+  const [kit] = await Promise.all([
+    page.waitForEvent('download'),
+    click('Download Emergency Kit (PDF)'),
+  ]);
+  const pdf = readFileSync(await kit.path(), 'latin1');
+  for (const group of fresh) expect(pdf).toContain(`(${group})`);
+  await click('I have saved it');
+  await page.getByLabel('Group 3').fill(fresh[2] ?? '');
+  await page.getByLabel('Group 9').fill(fresh[8] ?? '');
+  await click('Open my vault');
+  await expect(page.getByText('11 items')).toBeVisible();
+  const keys = [
+    recoveryKey,
+    ...[recoveryKey, fresh.join(' ')].map((key) => key.replace(/\s/g, '')),
+  ];
+  for (const key of keys) expect(sent.join('\n')).not.toContain(key);
+});
+
+test('everything can be deleted', async () => {
+  await open('/app/settings/account');
+  await click('Delete all data');
+  await page.getByLabel(/to confirm/).fill('delete');
+  await click('Delete everything');
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('DELETE MY VAULT');
+  await accessible('delete-all');
+  await page.getByLabel(/to confirm/).fill('DELETE MY VAULT');
+  await click('Delete everything');
+  await expect(page.getByText('Your vault and your account were deleted.')).toBeVisible();
+  const folder = '.wrangler/e2e/v3/d1/miniflare-D1DatabaseObject';
+  for (const name of readdirSync(folder)) {
+    if (!name.endsWith('.sqlite') || name === 'metadata.sqlite') continue;
+    const db = new DatabaseSync(`${folder}/${name}`, { readOnly: true });
+    for (const table of [
+      'users',
+      'vault_items',
+      'vault_item_history',
+      'files',
+      'file_parts',
+      'sessions',
+    ])
+      expect(db.prepare(`SELECT * FROM ${table}`).all(), table).toEqual([]);
+    db.close();
+  }
 });
 
 test('the browser keeps no secret, and nothing broke the security policy', async () => {

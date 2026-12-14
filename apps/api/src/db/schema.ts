@@ -1,8 +1,8 @@
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
- * Typed view of the tables in migrations/0001_init.sql used so far. The SQL file
- * is the source of truth; a test checks that the two agree.
+ * Typed view of the tables in migrations/*.sql. The SQL files are the source of truth;
+ * a test checks that the two agree.
  */
 
 export const users = sqliteTable('users', {
@@ -19,6 +19,7 @@ export const users = sqliteTable('users', {
   vaultRevision: integer('vault_revision').notNull().default(0),
   recoveryKitConfirmedAt: integer('recovery_kit_confirmed_at'),
   passwordChangedAt: integer('password_changed_at').notNull(),
+  passkeyResetAt: integer('passkey_reset_at'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
@@ -35,6 +36,21 @@ export const passkeys = sqliteTable('passkeys', {
   name: text('name').notNull(),
   prfWrappedVk: text('prf_wrapped_vk'),
   lastUsedAt: integer('last_used_at'),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const totpFactors = sqliteTable('totp_factors', {
+  userId: text('user_id').primaryKey(),
+  secretSealed: text('secret_sealed').notNull(),
+  lastUsedStep: integer('last_used_step').notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const backupCodes = sqliteTable('backup_codes', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  codeHash: text('code_hash').notNull(),
+  usedAt: integer('used_at'),
   createdAt: integer('created_at').notNull(),
 });
 
@@ -118,6 +134,40 @@ export const vaultManifests = sqliteTable('vault_manifests', {
   signature: text('signature').notNull(),
   createdAt: integer('created_at').notNull(),
 });
+
+export const files = sqliteTable('files', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  itemId: text('item_id'),
+  wrappedKey: text('wrapped_key').notNull(),
+  header: text('header').notNull(),
+  metaEnvelope: text('meta_envelope').notNull(),
+  chunkCount: integer('chunk_count').notNull(),
+  storedBytes: integer('stored_bytes').notNull(),
+  status: text('status', { enum: ['uploading', 'complete', 'deleted'] }).notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const fileParts = sqliteTable(
+  'file_parts',
+  {
+    fileId: text('file_id').notNull(),
+    part: integer('part').notNull(),
+    data: text('data').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.fileId, t.part] })],
+);
+
+export const settings = sqliteTable(
+  'settings',
+  {
+    userId: text('user_id').notNull(),
+    key: text('key').notNull(),
+    value: text('value', { mode: 'json' }).notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+);
 
 export const auditEvents = sqliteTable('audit_events', {
   id: text('id').primaryKey(),

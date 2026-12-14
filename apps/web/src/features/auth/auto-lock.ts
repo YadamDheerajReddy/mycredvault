@@ -1,20 +1,20 @@
+import { usePrefs } from '../../lib/prefs.ts';
 import { keepAlive, lock } from './vault-session.ts';
 
 const MINUTE = 60_000;
-const IDLE_MS = 5 * MINUTE;
-const HIDDEN_MS = MINUTE;
 const SLEEP_GAP_MS = 2 * MINUTE;
 const KEEP_ALIVE_MS = 5 * MINUTE;
 const ACTIVITY = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
 
 let lastActivity = 0;
+const idleMs = () => usePrefs.getState().autoLockMin * MINUTE;
 
 /** Time left before the vault locks by itself, if nothing happens until then. */
-export const msUntilLock = () => Math.max(0, lastActivity + IDLE_MS - Date.now());
+export const msUntilLock = () => Math.max(0, lastActivity + idleMs() - Date.now());
 
 /**
- * Locks after 5 idle minutes, a minute in a hidden tab, or when the computer was
- * asleep. Run it only while unlocked. Returns a function that stops it.
+ * Locks after some idle minutes, some time in a hidden tab (both are settings), or when
+ * the computer was asleep. Run it only while unlocked. Returns a function that stops it.
  */
 export function startAutoLock(): () => void {
   lastActivity = Date.now();
@@ -27,8 +27,9 @@ export function startAutoLock(): () => void {
     // Timers stop while the computer sleeps, so a long gap means it did.
     if (now - lastTick > SLEEP_GAP_MS) return lock('sleep');
     lastTick = now;
-    if (hiddenAt !== null && now - hiddenAt > HIDDEN_MS) return lock('hidden');
-    if (now - lastActivity > IDLE_MS) return lock('idle');
+    if (hiddenAt !== null && now - hiddenAt >= usePrefs.getState().hiddenLockSec * 1000)
+      return lock('hidden');
+    if (now - lastActivity > idleMs()) return lock('idle');
     // The server ends sessions after 15 quiet minutes; reading is not quiet.
     if (now - lastKeepAlive > KEEP_ALIVE_MS) {
       lastKeepAlive = now;
@@ -41,6 +42,7 @@ export function startAutoLock(): () => void {
   const onVisibility = () => {
     check(); // before anything is shown again
     hiddenAt = document.hidden ? Date.now() : null;
+    check(); // the setting may be to lock at once
   };
 
   const timer = setInterval(check, 1000);

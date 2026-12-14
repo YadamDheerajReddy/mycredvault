@@ -1,8 +1,29 @@
-import { type EncryptedItem, type KeyRing, TamperError, type TamperReason } from '@mcv/crypto';
+import {
+  chunkCount,
+  decryptFile,
+  type EncryptedItem,
+  encryptFile,
+  fromB64url,
+  type KeyRing,
+  TamperError,
+  type TamperReason,
+  toB64url,
+  wipe,
+} from '@mcv/crypto';
+import type { StoredFile } from '@mcv/shared/files-api';
 import { uuidv7 } from '@mcv/shared';
-import { type Folder, type Item, type Payload, payloadSchema } from '@mcv/shared/vault';
+import {
+  type FileMeta,
+  fileMetaSchema,
+  type Folder,
+  type Item,
+  type Payload,
+  payloadSchema,
+  type Prefs,
+} from '@mcv/shared/vault';
 import {
   type BatchBody,
+  type ItemVersion,
   MAX_ENVELOPE_BYTES,
   MAX_OPS,
   type SyncedItem,
@@ -15,6 +36,7 @@ import { create } from 'zustand';
 import { api, ApiFailure } from '../../lib/api.ts';
 import { messageOf } from '../../lib/errors.ts';
 import { recall, remember } from '../../lib/local-store.ts';
+import { DEFAULT_PREFS, usePrefs } from '../../lib/prefs.ts';
 
 /**
  * The decrypted vault. It lives only in this module's memory, from unlock to lock.
@@ -57,6 +79,10 @@ type Vault = {
 };
 let vault: Vault | undefined;
 
+/** Everything but the app's own records, such as the list of folders. */
+const isItem = (payload: Payload | null | undefined): payload is Item =>
+  !!payload && !payload.type.startsWith('_');
+
 /** Another device changed the item first. `latest` is null if it deleted the item. */
 export class EditConflict extends Error {
   readonly latest: VaultItem | null;
@@ -98,6 +124,7 @@ export function close(keepDraft: boolean): void {
   }
   vault = undefined;
   useVault.setState(EMPTY, true);
+  usePrefs.setState(DEFAULT_PREFS);
 }
 
 /** Tasks run one after the other, so each starts from the result of the one before. */
@@ -125,8 +152,9 @@ function publish({ stored }: Vault): void {
   let unreadable = 0;
   for (const { id, revision, payload } of stored.values()) {
     if (!payload) unreadable++;
+    else if (isItem(payload)) items.push({ id, revision, item: payload });
     else if (payload.type === '_folders') folders = payload.folders;
-    else items.push({ id, revision, item: payload });
+    else if (payload.type === '_prefs') usePrefs.setState(payload);
   }
   items.sort((a, b) => a.item.title.localeCompare(b.item.title));
   folders = folders.toSorted((a, b) => a.name.localeCompare(b.name));
@@ -306,7 +334,7 @@ function prepare({ ring, revision, stored }: Vault, changes: Change[]) {
       throw new ApiFailure('VALIDATION', 'This item is too long. Shorten the notes.');
     }
     after.set(id, { ...sealed, payload });
-    const trashed = payload.type !== '_folders' && payload.trashedAt !== undefined;
+    const trashed = isItem(payload) && payload.trashedAt !== undefined;
     return { op: 'put', ...sealed, trashed };
   });
   const signed = ring.signManifest(revision + 1, [...after.values()]);
@@ -319,18 +347,46 @@ export const saveItem = (id: string, base: number, item: Item): Promise<void> =>
   commit((stored) => {
     const old = stored.get(id);
     if ((old?.revision ?? 0) === base) return [{ id, payload: item }];
-    if (!old?.payload || old.payload.type === '_folders') throw new EditConflict(null);
+    if (!old || !isItem(old.payload)) throw new EditConflict(null);
     // Saved before, but the answer got lost on the way.
     if (sameContent(old.payload, item)) return [];
     throw new EditConflict({ id, revision: old.revision, item: old.payload });
   });
 
 /** A small change that fits whatever the latest version is, such as a favourite star. */
-export const changeItem = (id: string, change: Partial<Item>): Promise<void> =>
+export const changeItem = (
+  id: string,
+  change: Partial<Item> | ((item: Item) => Partial<Item>),
+): Promise<void> =>
   commit((stored) => {
     const payload = stored.get(id)?.payload;
-    if (!payload || payload.type === '_folders') return [];
-    return [{ id, payload: { ...payload, ...change } as Item }];
+    if (!isItem(payload)) return [];
+    const changes = typeof change === 'function' ? change(payload) : change;
+    return [{ id, payload: { ...payload, ...changes } as Item }];
+  });
+
+export type OldVersion = { revision: number; item: Item };
+
+/** The last versions before the current one, newest first. */
+export async function loadHistory(id: string): Promise<OldVersion[]> {
+  const current = vault;
+  if (!current) throw locked();
+  const { versions } = await api<{ versions: ItemVersion[] }>(`/vault/items/${id}/history`);
+  stillOpen(current);
+  return versions.flatMap((version) => {
+    const payload = decrypt(current.ring, { ...version, id });
+    return isItem(payload) ? [{ revision: version.revision, item: payload }] : [];
+  });
+}
+
+/** Brings back an earlier content as a new version. Files and lists stay as they are now. */
+export const restoreVersion = (id: string, old: Item): Promise<void> =>
+  commit((stored) => {
+    const payload = stored.get(id)?.payload;
+    if (!isItem(payload)) return [];
+    const { attachments, favorite, archived, trashedAt } = payload;
+    const kept = { attachments, favorite, archived, trashedAt, updatedAt: Date.now() };
+    return [{ id, payload: { ...old, ...kept } }];
   });
 
 export const moveToTrash = (id: string) => changeItem(id, { trashedAt: Date.now() });
@@ -350,14 +406,120 @@ async function purgeExpired(): Promise<void> {
   if (expired.length > 0) await deleteForever(expired.map(({ id }) => id));
 }
 
-export function changeFolders(change: (folders: Folder[]) => Folder[]): Promise<void> {
+/** Changes one of the app's own records, or creates it. */
+function changeRecord<T extends '_folders' | '_prefs'>(
+  type: T,
+  change: (before: Extract<Payload, { type: T }> | undefined) => Payload,
+): Promise<void> {
   const newId = uuidv7();
   return commit((stored) => {
-    const old = [...stored.values()].find(({ payload }) => payload?.type === '_folders');
-    const before = old?.payload?.type === '_folders' ? old.payload : undefined;
-    const folders = change(before?.folders ?? []);
-    return [{ id: old?.id ?? newId, payload: { ...before, schema: 1, type: '_folders', folders } }];
+    const old = [...stored.values()].find(({ payload }) => payload?.type === type);
+    const before = old?.payload as Extract<Payload, { type: T }> | undefined;
+    return [{ id: old?.id ?? newId, payload: change(before) }];
   });
+}
+
+export const changeFolders = (change: (folders: Folder[]) => Folder[]): Promise<void> =>
+  changeRecord('_folders', (before) => {
+    const folders = change(before?.folders ?? []);
+    return { ...before, schema: 1, type: '_folders', folders };
+  });
+
+export const changePrefs = (change: Partial<Prefs>): Promise<void> =>
+  changeRecord('_prefs', (before) => ({
+    ...DEFAULT_PREFS,
+    ...before,
+    ...change,
+    schema: 1,
+    type: '_prefs',
+  }));
+
+// ---- Import ----------------------------------------------------------------
+
+/** An item from a file, with the name of its folder there. */
+export type Imported = { item: Item; folder?: string | undefined };
+
+const MOST_FOLDERS = 200;
+const FOLDER_COLORS = ['emerald', 'cyan', 'violet', 'amber', 'rose', 'sky'];
+export const folderColor = (count: number) =>
+  FOLDER_COLORS[count % FOLDER_COLORS.length] ?? 'emerald';
+
+/** Characters of JSON per upload. Encrypted, with the manifest, it must stay below 1 MB. */
+const BATCH_CHARS = 250_000;
+const BATCH_ITEMS = 50;
+
+/** Adds items in several uploads. `onProgress` gets the number of items that are safe. */
+export async function importItems(
+  entries: Imported[],
+  onProgress: (done: number) => void,
+): Promise<void> {
+  const folderIds = new Map<string, string>();
+  const names = new Set(entries.flatMap(({ folder }) => folder ?? []));
+  if (names.size > 0) {
+    await changeFolders((before) => {
+      const folders = [...before];
+      for (const name of names) {
+        let folder = folders.find((each) => each.name.toLowerCase() === name.toLowerCase());
+        if (!folder && folders.length < MOST_FOLDERS) {
+          folder = { id: uuidv7(), name, color: folderColor(folders.length) };
+          folders.push(folder);
+        }
+        if (folder) folderIds.set(name, folder.id);
+      }
+      return folders;
+    });
+  }
+  const open = entries.map(({ item, folder }) => ({
+    id: uuidv7(),
+    payload: { ...item, folderId: folderIds.get(folder ?? '') },
+  }));
+  let done = 0;
+  while (open.length > 0) {
+    let chars = 0;
+    const batch: typeof open = [];
+    for (const change of open.slice(0, BATCH_ITEMS)) {
+      chars += JSON.stringify(change.payload).length;
+      if (batch.length > 0 && chars > BATCH_CHARS) break;
+      batch.push(change);
+    }
+    open.splice(0, batch.length);
+    await commit((stored) => batch.filter(({ id }) => !stored.has(id)));
+    done += batch.length;
+    onProgress(done);
+  }
+}
+
+// ---- Attachments -----------------------------------------------------------
+
+/** Encrypts a file with its own key, piece by piece while it is uploaded. */
+export function sealFile(id: string, file: File) {
+  if (!vault) throw locked();
+  const meta: FileMeta = {
+    name: file.name.slice(-255) || 'file',
+    type: file.type.slice(0, 255),
+    size: file.size,
+  };
+  const { fileKey, ...sealed } = vault.ring.createFileKey(id, meta);
+  const { header, chunks } = encryptFile(fileKey, file);
+  wipe(fileKey); // the stream has its own state by now
+  return { ...sealed, header: toB64url(header), chunkCount: chunkCount(file.size), chunks };
+}
+
+/** Throws if this is not the file that was attached under this id. */
+export function openFile(id: string, file: StoredFile) {
+  if (!vault) throw locked();
+  const { ring } = vault;
+  const { meta, fileKey } = ring.openFileKey(id, file);
+  wipe(fileKey);
+  return {
+    meta: fileMetaSchema.parse(meta),
+    decrypt: (chunks: AsyncIterable<Uint8Array>): Promise<Blob> => {
+      const { fileKey: key } = ring.openFileKey(id, file);
+      const result = decryptFile(key, fromB64url(file.header), chunks);
+      wipe(key);
+      return result;
+    },
+  };
 }
 
 const TIMES = new Set(['createdAt', 'updatedAt', 'passwordUpdatedAt']);

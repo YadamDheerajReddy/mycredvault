@@ -24,9 +24,11 @@ const EMPTY: Report = { longEnough: false, strength: null, breached: null };
  * named `password` and `confirm`; `onValid` says whether the password is allowed.
  */
 export function NewPassword({
+  label = 'Master password',
   getEmail,
   onValid,
 }: {
+  label?: string;
   getEmail: () => string;
   onValid: (valid: boolean) => void;
 }) {
@@ -68,7 +70,7 @@ export function NewPassword({
   return (
     <div ref={root} className="flex flex-col gap-4">
       <PasswordField
-        label="Master password"
+        label={label}
         name="password"
         autoComplete="new-password"
         onChange={(event) => check(event.target.value)}

@@ -14,6 +14,9 @@ export const LIMITS = {
   setup_ip: { limit: 20, windowMs: MINUTE },
   unlock: { limit: 10, windowMs: 15 * MINUTE },
   webauthn: { limit: 10, windowMs: 15 * MINUTE },
+  totp: { limit: 10, windowMs: 15 * MINUTE },
+  recovery: { limit: 5, windowMs: DAY },
+  test_alert: { limit: 5, windowMs: 60 * MINUTE },
   vault: { limit: 300, windowMs: MINUTE },
   pwned_ip: { limit: 30, windowMs: MINUTE },
   pwned: { limit: 300, windowMs: MINUTE },
@@ -65,13 +68,21 @@ export const limitIp = (c: Ctx, scope: 'login_ip' | 'setup_ip' | 'pwned_ip') =>
 
 /** An IPv6 customer usually controls a whole /64, so count that as one address. */
 export function network(ip: string): string {
-  if (!ip.includes(':')) return ip;
+  return ip.includes(':') ? ipv6Groups(ip).slice(0, 4).join(':') : ip;
+}
+
+/** Without the part that points to one household (Doc 04 §5): 24 bits of IPv4, 48 of IPv6. */
+export function truncateIp(ip: string): string {
+  if (ip.includes(':')) return `${ipv6Groups(ip).slice(0, 3).join(':')}::`;
+  return ip.replace(/\d+$/, '0');
+}
+
+function ipv6Groups(ip: string): string[] {
   const [head = '', tail] = ip.split('::');
   const left = head ? head.split(':') : [];
   const right = tail ? tail.split(':') : [];
   const zeros = tail === undefined ? 0 : 8 - left.length - right.length;
-  const groups = [...left, ...Array<string>(Math.max(0, zeros)).fill('0'), ...right];
-  return groups.slice(0, 4).join(':');
+  return [...left, ...Array<string>(Math.max(0, zeros)).fill('0'), ...right];
 }
 
 /**
@@ -117,7 +128,8 @@ export async function resetGuesses(c: Ctx, email: string): Promise<void> {
   ]);
 }
 
-export const deleteOldLimits = (c: Ctx, now: number) =>
-  drizzle(c.env.DB)
+/** Two days, because a window of a day also looks at the one before. */
+export const deleteOldLimits = (db: D1Database, now: number) =>
+  drizzle(db)
     .delete(rateLimits)
-    .where(lt(rateLimits.windowStart, now - DAY));
+    .where(lt(rateLimits.windowStart, now - 2 * DAY));

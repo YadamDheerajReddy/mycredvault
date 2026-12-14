@@ -52,6 +52,8 @@ export const assertionSchema = z.strictObject({
   }),
 });
 
+export const passkeyIdSchema = z.uuid();
+
 const recoveryFields = { wrappedVkRecovery: wrapped32, recoveryVerifier: b64url(43) };
 
 export const setupStatusBody = z.strictObject({ setupToken: z.string().min(1).max(256) });
@@ -101,6 +103,61 @@ export const loginVerifyBody = z.strictObject({
 export const unlockStartBody = z.strictObject({ startLoginRequest: opaqueMessage });
 export const stepupBody = z.strictObject({ ticket, assertion: assertionSchema });
 export const recoveryKeyBody = z.strictObject(recoveryFields);
+
+// ---- A second factor without a passkey
+
+/** 160 random bits in Base32, as RFC 4226 recommends. Made in the browser. */
+const totpSecret = z.string().regex(/^[A-Z2-7]{32}$/);
+const totpCode = z.string().regex(/^\d{6}$/);
+export const totpEnableBody = z.strictObject({ secret: totpSecret, code: totpCode });
+export const totpVerifyBody = z.strictObject({ preauthTicket: ticket, deviceId, code: totpCode });
+export const backupVerifyBody = z.strictObject({
+  preauthTicket: ticket,
+  deviceId,
+  code: z.string().min(16).max(40),
+});
+
+// ---- New master password
+
+/** What a new master password changes. The vault key itself stays the same. */
+const newPassword = { registrationRecord: opaqueMessage, wrappedVkKek: wrapped32 };
+export const passwordStartBody = z.strictObject({ registrationRequest: opaqueMessage });
+export const passwordChangeBody = z.strictObject({
+  ticket,
+  finishLoginRequest: opaqueMessage.nullable(),
+  ...newPassword,
+});
+
+export const recoveryStartBody = z.strictObject({
+  email: emailSchema,
+  /** HKDF(Recovery Key). The server knows only its hash. */
+  recoveryProof: b64url(43),
+  turnstileToken,
+});
+export const recoveryLostBody = z.strictObject({ recoveryTicket: ticket });
+export const recoveryPasswordBody = z.strictObject({
+  recoveryTicket: ticket,
+  registrationRequest: opaqueMessage,
+  /** True to register a new passkey instead of using an old one. */
+  newPasskey: z.boolean(),
+});
+export const recoveryFinishBody = z.strictObject({
+  recoveryTicket: ticket,
+  ...newPassword,
+  passkeyTicket: ticket,
+  passkey: z.union([assertionSchema, attestationSchema]),
+});
+
+export type RecoveryStart = {
+  recoveryTicket: string;
+  userId: string;
+  keys: { wrappedVkRecovery: string; wrappedSigningKey: string; signingPublicKey: string };
+  /** From when a new passkey may be registered. null if the owner has not asked for it. */
+  passkeyResetAt: number | null;
+};
+
+/** Ways to finish a sign-in after the password. */
+export type Factor = 'passkey' | 'totp' | 'backup';
 
 /** Key material the browser needs to unlock. Useless without the password. */
 export type LockedKeys = {

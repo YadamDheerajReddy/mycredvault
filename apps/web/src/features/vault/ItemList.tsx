@@ -37,6 +37,7 @@ import { useVault, type VaultItem } from './store.ts';
 
 const FILTERS: Record<string, string> = {
   favorites: 'Favourites',
+  expiring: 'Expiring',
   archive: 'Archive',
   trash: 'Trash',
   breached: 'Breached passwords',
@@ -47,6 +48,7 @@ const FILTERS: Record<string, string> = {
 const CHIPS: [search: string, text: string][] = [
   ['', 'All'],
   ['?filter=favorites', 'Favourites'],
+  ['?filter=expiring', 'Expiring'],
   ...ITEM_TYPES.map((type): [string, string] => [`?type=${type}`, TYPES[type].plural]),
 ];
 
@@ -157,6 +159,12 @@ export function ItemList({ searchRef, onNew }: Props) {
           <Button onClick={onNew} disabled={tamper !== null}>
             Add your first item
           </Button>
+          <Link
+            to="/app/settings/data"
+            className="font-medium text-accent underline-offset-4 hover:underline"
+          >
+            Import from Bitwarden or your browser
+          </Link>
         </EmptyState>
       ) : (
         <EmptyState icon={PackageOpen} title="Nothing here yet." />

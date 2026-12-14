@@ -1,4 +1,10 @@
-import type { PasskeyInfo, SessionInfo, UnlockResult } from '@mcv/shared/auth';
+import type {
+  Factor,
+  PasskeyInfo,
+  RecoveryStart,
+  SessionInfo,
+  UnlockResult,
+} from '@mcv/shared/auth';
 import type { KeyRing } from '@mcv/crypto';
 import type {
   PublicKeyCredentialCreationOptionsJSON,
@@ -37,6 +43,7 @@ const keyStretching = 'memory-constrained';
 
 // How long a passkey step stays open. The server's ticket lasts as long.
 const PASSKEY_STEP_MS = 2 * 60_000;
+const RECOVERY_MS = 10 * 60_000;
 
 type PasskeyCheck = { ticket: string; options: PublicKeyCredentialRequestOptionsJSON };
 type PasskeyCreation = { ticket: string; options: PublicKeyCredentialCreationOptionsJSON };
@@ -47,6 +54,15 @@ let vaultStore: typeof import('../vault/store.ts') | undefined;
 let recoveryKey: Uint8Array | undefined;
 let pendingLogin: { exportKey: Uint8Array; check: PasskeyCheck } | undefined;
 let pendingPasskey: PasskeyCreation | undefined;
+type Recovery = {
+  ticket: string;
+  ready?: {
+    password: NewPasswordRecord;
+    passkey: PasskeyCheck | PasskeyCreation;
+    isNew: boolean;
+  };
+};
+let pendingRecovery: Recovery | undefined;
 
 async function keyRing(): Promise<KeyRing> {
   const { KeyRing } = await loadCrypto();
@@ -66,6 +82,7 @@ function wipeAll(keepDraft = false) {
   recoveryKey = undefined;
   pendingLogin = undefined;
   pendingPasskey = undefined;
+  pendingRecovery = undefined;
 }
 
 // Argon2id blocks the page for a moment: let "Unlocking…" appear first.
@@ -123,8 +140,12 @@ export async function signOut(): Promise<void> {
 
 // ---- Password --------------------------------------------------------------
 
-/** OPAQUE: proves the password without sending it. Returns the export key. */
-async function provePassword<T>(base: string, password: string, extra: object) {
+/**
+ * OPAQUE: proves the password without sending it. The proof is for one request to the
+ * server. `finishLoginRequest` is null if the password is wrong: send it all the same, so
+ * that the attempt gets logged.
+ */
+async function startProof(base: string, password: string, extra: object) {
   const opaque = await loadOpaque();
   const { clientLoginState, startLoginRequest } = opaque.startLogin({ password });
   const start = await api<{ loginResponse: string; ticket: string }>(`${base}/start`, {
@@ -138,15 +159,56 @@ async function provePassword<T>(base: string, password: string, extra: object) {
     password,
     keyStretching,
   });
-  // A wrong password shows up here, in the browser. Report it so it gets logged;
-  // the server replies with the same error as for an unknown email.
-  const data = await api<T>(`${base}/finish`, {
-    ticket: start.ticket,
-    finishLoginRequest: result?.finishLoginRequest ?? null,
-  });
-  if (!result) throw new ApiFailure('UNAUTHORIZED', 'Email or password is incorrect.');
+  const proof = { ticket: start.ticket, finishLoginRequest: result?.finishLoginRequest ?? null };
+  return { proof, exportKey: result?.exportKey };
+}
+
+/** Proves the password and returns the export key. */
+async function provePassword<T>(base: string, password: string, extra: object) {
+  const { proof, exportKey } = await startProof(base, password, extra);
+  // For a wrong password the server replies with the same error as for an unknown email.
+  const data = await api<T>(`${base}/finish`, proof);
+  if (!exportKey) throw new ApiFailure('UNAUTHORIZED', 'Email or password is incorrect.');
   const { fromB64url } = await loadCrypto();
-  return { data, exportKey: fromB64url(result.exportKey) };
+  return { data, exportKey: fromB64url(exportKey) };
+}
+
+type NewPasswordRecord = { registrationRecord: string; wrappedVkKek: string };
+
+/** Registers a password for the open KeyRing. The items stay as they are. */
+async function registerPassword<T extends { registrationResponse: string }>(
+  password: string,
+  start: (registrationRequest: string) => Promise<T>,
+): Promise<{ record: NewPasswordRecord; started: T }> {
+  const [opaque, { fromB64url }, keys] = await Promise.all([loadOpaque(), loadCrypto(), keyRing()]);
+  const { clientRegistrationState, registrationRequest } = opaque.startRegistration({ password });
+  const started = await start(registrationRequest);
+  await paint();
+  const { registrationRecord, exportKey } = opaque.finishRegistration({
+    clientRegistrationState,
+    registrationResponse: started.registrationResponse,
+    password,
+    keyStretching,
+  });
+  const wrappedVkKek = await keys.rewrapForPassword(fromB64url(exportKey));
+  return { record: { registrationRecord, wrappedVkKek }, started };
+}
+
+/** Signs out every other device. This one stays open. */
+export async function changePassword(current: string, next: string): Promise<void> {
+  try {
+    const { record } = await registerPassword(next, (registrationRequest) =>
+      withStepUp(() =>
+        api<{ registrationResponse: string }>('/auth/password/start', { registrationRequest }),
+      ),
+    );
+    const { proof } = await startProof('/auth/unlock', current, {});
+    await api('/auth/password/change', { ...proof, ...record });
+  } catch (error) {
+    if (!(error instanceof ApiFailure) || error.code !== 'UNAUTHORIZED') throw error;
+    await keepAlive();
+    throw new ApiFailure('UNAUTHORIZED', 'Your current password is incorrect.');
+  }
 }
 
 // ---- Passkeys --------------------------------------------------------------
@@ -203,10 +265,18 @@ export async function withStepUp<T>(action: () => Promise<T>): Promise<T> {
 
 // ---- Sign in ---------------------------------------------------------------
 
-/** Step 1 of 2. Afterwards call `finishSignIn`. */
-export async function startSignIn(email: string, password: string, turnstileToken: string) {
+/** Step 1 of 2. Afterwards call `finishSignIn`. Returns the ways to do that. */
+export async function startSignIn(
+  email: string,
+  password: string,
+  turnstileToken: string,
+): Promise<Factor[]> {
   wipeAll();
-  type Step = { preauthTicket: string; webauthnOptions: PublicKeyCredentialRequestOptionsJSON };
+  type Step = {
+    preauthTicket: string;
+    webauthnOptions: PublicKeyCredentialRequestOptionsJSON;
+    factors: Factor[];
+  };
   const { data, exportKey } = await provePassword<Step>('/auth/login', password, {
     email,
     turnstileToken,
@@ -219,19 +289,28 @@ export async function startSignIn(email: string, password: string, turnstileToke
   setTimeout(() => {
     if (pendingLogin === login) wipeAll(); // walked away
   }, PASSKEY_STEP_MS);
+  return data.factors;
 }
 
-/** Step 2 of 2. Can be retried if the passkey prompt is cancelled. */
-export async function finishSignIn(): Promise<void> {
-  if (!pendingLogin)
-    throw new ApiFailure('UNAUTHORIZED', 'That took too long. Please sign in again.');
+const tooLate = () => new ApiFailure('UNAUTHORIZED', 'That took too long. Please start again.');
+
+const CODE_ROUTES = { totp: '/auth/totp/verify', backup: '/auth/backup/verify' };
+export type CodeFactor = keyof typeof CODE_ROUTES;
+
+/**
+ * Step 2 of 2, with a passkey or a typed code. Can be retried if the passkey prompt is
+ * cancelled or the code is wrong.
+ */
+export async function finishSignIn(code?: { method: CodeFactor; text: string }): Promise<void> {
+  if (!pendingLogin) throw tooLate();
   const { check, exportKey } = pendingLogin;
-  const assertion = await getPasskey(check.options);
-  const result = await api<UnlockResult>('/auth/webauthn/auth/verify', {
-    preauthTicket: check.ticket,
-    deviceId: await deviceId(),
-    assertion,
-  });
+  const proof = code
+    ? { code: code.text.replace(code.method === 'totp' ? /\s/g : /^\s+|\s+$/g, '') }
+    : { assertion: await getPasskey(check.options) };
+  const result = await api<UnlockResult>(
+    code ? CODE_ROUTES[code.method] : '/auth/webauthn/auth/verify',
+    { preauthTicket: check.ticket, deviceId: await deviceId(), ...proof },
+  );
   pendingLogin = undefined;
   await openVault(result, exportKey);
   await remember('email', result.user.email);
@@ -367,6 +446,26 @@ export async function matchesRecoveryGroup(index: number, typed: string): Promis
   return (await recoveryGroups())[index] === clean;
 }
 
+/** The Emergency Kit: one page, made on this device. */
+export async function downloadRecoveryKit(): Promise<void> {
+  const [{ emergencyKit }, { download }, groups] = await Promise.all([
+    import('../../lib/pdf.ts'),
+    import('../../lib/download.ts'),
+    recoveryGroups(),
+  ]);
+  const email = useSession.getState().info?.user.email ?? '';
+  download(emergencyKit(groups, email, location.origin), 'MyCredVault Emergency Kit.pdf');
+}
+
+/** Makes a new Recovery Key. The old one stops working. The app then shows the new one. */
+export async function renewRecoveryKey(): Promise<void> {
+  forget(recoveryKey);
+  recoveryKey = undefined;
+  await recoveryGroups();
+  const { info } = useSession.getState();
+  if (info) useSession.setState({ info: { ...info, recoveryKitConfirmed: false } });
+}
+
 /** Call once the owner has re-typed the requested groups correctly. */
 export async function confirmRecoveryKey(): Promise<void> {
   await withStepUp(() => api('/auth/recovery-key/confirm', {}));
@@ -374,4 +473,103 @@ export async function confirmRecoveryKey(): Promise<void> {
   recoveryKey = undefined;
   const { info } = useSession.getState();
   if (info) useSession.setState({ info: { ...info, recoveryKitConfirmed: true } });
+}
+
+// ---- Forgotten password ----------------------------------------------------
+
+/** Step 1 of 3. Returns when the passkeys may be replaced, if the owner asked for that. */
+export async function startRecovery(
+  email: string,
+  typedKey: string,
+  turnstileToken: string,
+): Promise<number | null> {
+  wipeAll();
+  const { CryptoError, deriveRecovery, parseRecoveryKey, toB64url, wipe } = await loadCrypto();
+  let key: Uint8Array;
+  try {
+    key = parseRecoveryKey(typedKey);
+  } catch (error) {
+    // Written for the owner: they say what is wrong with the typed text.
+    throw error instanceof CryptoError ? new ApiFailure('VALIDATION', error.message) : error;
+  }
+  try {
+    const { kek, auth } = await deriveRecovery(key);
+    const recoveryProof = toB64url(auth);
+    wipe(kek, auth);
+    const started = await api<RecoveryStart>('/auth/recovery/start', {
+      email,
+      recoveryProof,
+      turnstileToken,
+    });
+    await (await keyRing()).unlockWithRecoveryKey(started.userId, key, started.keys).catch(() => {
+      throw new ApiFailure('INTERNAL', 'The server returned keys that do not match your key.');
+    });
+    const recovery = { ticket: started.recoveryTicket };
+    pendingRecovery = recovery;
+    setTimeout(() => {
+      if (pendingRecovery === recovery) wipeAll(); // walked away
+    }, RECOVERY_MS);
+    return started.passkeyResetAt;
+  } finally {
+    wipe(key);
+  }
+}
+
+/** Asks for permission to replace the passkeys. Returns when that will be possible. */
+export async function reportLostPasskeys(): Promise<number> {
+  if (!pendingRecovery) throw tooLate();
+  const { passkeyResetAt } = await api<{ passkeyResetAt: number }>('/auth/recovery/passkeys-lost', {
+    recoveryTicket: pendingRecovery.ticket,
+  });
+  return passkeyResetAt;
+}
+
+/** Step 2 of 3: the new password. `isNew` registers a new passkey instead of using an old one. */
+export async function prepareRecovery(password: string, isNew: boolean): Promise<void> {
+  const recovery = pendingRecovery;
+  if (!recovery) throw tooLate();
+  type Start = { registrationResponse: string; passkey: PasskeyCheck | PasskeyCreation };
+  const { record, started } = await registerPassword(password, (registrationRequest) =>
+    api<Start>('/auth/recovery/password', {
+      recoveryTicket: recovery.ticket,
+      registrationRequest,
+      newPasskey: isNew,
+    }),
+  );
+  recovery.ready = { password: record, passkey: started.passkey, isNew };
+}
+
+/** Step 3 of 3. Can be retried if the passkey prompt is cancelled. Ends at the sign-in screen. */
+export async function finishRecovery(): Promise<void> {
+  if (!pendingRecovery?.ready) throw tooLate();
+  const { ticket, ready } = pendingRecovery;
+  const { startRegistration } = await loadWebAuthn();
+  const passkey = ready.isNew
+    ? await prompt(() =>
+        startRegistration({ optionsJSON: (ready.passkey as PasskeyCreation).options }),
+      )
+    : await getPasskey(ready.passkey.options);
+  await api('/auth/recovery/finish', {
+    recoveryTicket: ticket,
+    ...ready.password,
+    passkeyTicket: ready.passkey.ticket,
+    passkey,
+  });
+  becomeAnonymous('Your master password was changed. Sign in with the new one.');
+}
+
+// ---- Everything at once ----------------------------------------------------
+
+/** Panic Lock: ends the session of every device, this one too. */
+export async function panic(): Promise<void> {
+  await withStepUp(() => api('/auth/panic', {}));
+  tabs.postMessage('signed-out');
+  becomeAnonymous('All devices have been signed out.');
+}
+
+/** Deletes the account and the vault on the server. There is no way back. */
+export async function deleteAccount(): Promise<void> {
+  await withStepUp(() => api('/auth/account/delete', {}));
+  tabs.postMessage('signed-out');
+  becomeAnonymous('Your vault and your account were deleted.');
 }

@@ -1,6 +1,7 @@
 import type { Folder } from '@mcv/shared/vault';
 import MiniSearch from 'minisearch';
 import { type Health, type Problem, PROBLEMS } from '../security/health.ts';
+import { expiryOf } from './expiry.ts';
 import { subtitle, TYPES } from './item-types.ts';
 import type { VaultItem } from './store.ts';
 
@@ -30,6 +31,8 @@ export function buildIndex(items: VaultItem[], folders: Folder[]): (query: strin
         ...(item.type === 'login' ? item.urls : []),
         ...(item.type === 'identity' ? [item.fullName] : []),
         ...(item.type === 'card' ? [item.holder] : []),
+        // Not the values: some of them are secret.
+        ...item.customFields.map(({ label }) => label),
       ];
       return { id, title: item.title, text: text.join(' '), notes: item.notes ?? '' };
     }),
@@ -52,6 +55,7 @@ export function inCollection(
   const [type, folder, tag] = [params.get('type'), params.get('folder'), params.get('tag')];
   return (
     (filter !== 'favorites' || item.favorite) &&
+    (filter !== 'expiring' || expiryOf(item) !== null) &&
     (!type || item.type === type) &&
     (!folder || item.folderId === folder) &&
     (!tag || item.tags.includes(tag))

@@ -1,4 +1,4 @@
-import type { ItemType } from '@mcv/shared/vault';
+import type { CustomField, ItemType } from '@mcv/shared/vault';
 import { useState } from 'react';
 import { Dialog } from '../../components/Dialog.tsx';
 import { Button } from '../../components/ui.tsx';
@@ -79,7 +79,11 @@ export function ConflictDialog({
   );
 }
 
-const isSecret = ({ kind }: Field) => kind === 'secret' || kind === 'digits';
+const SECRET = new Set<Field['kind']>(['secret', 'secretText', 'digits', 'totp', 'custom']);
+const isSecret = ({ kind }: Field) => SECRET.has(kind);
+const customText = (json: string | undefined) =>
+  json &&
+  (JSON.parse(json) as CustomField[]).map(({ label, value }) => `${label}: ${value}`).join('\n');
 
 type ChoiceProps = {
   field: Field;
@@ -94,7 +98,9 @@ function Choice({ field, pick, label, value, shown }: ChoiceProps) {
   const text =
     field.name === 'folderId'
       ? folders.find(({ id }) => id === value)?.name
-      : (field.options?.[value ?? ''] ?? value);
+      : field.kind === 'custom'
+        ? customText(value)
+        : (field.options?.[value ?? ''] ?? value);
   return (
     <label className="flex min-h-11 items-center gap-3 rounded-lg border border-line px-3 py-2 has-checked:border-accent">
       <input

@@ -53,27 +53,37 @@ export function assess(
 
 const cost = (problem: Problem, count: number) =>
   Math.min(COST[problem].each * count, COST[problem].most);
+/** What is missing in the account itself. */
+export type Gaps = { onlyPasskey: boolean; noBackup: boolean };
 const PASSKEY_COST = 5;
+const BACKUP_COST = 10;
 
-export function scoreOf(health: Health, onlyPasskey: boolean): number {
+export function scoreOf(health: Health, { onlyPasskey, noBackup }: Gaps): number {
   const lost = PROBLEMS.reduce((sum, problem) => sum + cost(problem, health[problem].size), 0);
-  return Math.max(0, 100 - lost - (onlyPasskey ? PASSKEY_COST : 0));
+  const missing = (onlyPasskey ? PASSKEY_COST : 0) + (noBackup ? BACKUP_COST : 0);
+  return Math.max(0, 100 - lost - missing);
 }
 
 export const gradeOf = (score: number) =>
   score >= 90 ? 'Excellent' : score >= 75 ? 'Good' : score >= 50 ? 'Fair' : 'At risk';
 
 /** The one thing that would raise the score the most, or null if nothing is left to fix. */
-export function fixNext(health: Health, onlyPasskey: boolean) {
-  const score = scoreOf(health, onlyPasskey);
-  const options: { problem: Problem | 'passkey'; points: number }[] = PROBLEMS.map((problem) => ({
-    problem,
-    points: scoreOf({ ...health, [problem]: new Set() }, onlyPasskey) - score,
-  }));
-  if (onlyPasskey) options.push({ problem: 'passkey', points: scoreOf(health, false) - score });
+export function fixNext(health: Health, gaps: Gaps) {
+  const score = scoreOf(health, gaps);
+  const options: { problem: Problem | 'passkey' | 'backup'; points: number }[] = PROBLEMS.map(
+    (problem) => ({
+      problem,
+      points: scoreOf({ ...health, [problem]: new Set() }, gaps) - score,
+    }),
+  );
+  const without = (gap: Partial<Gaps>) => scoreOf(health, { ...gaps, ...gap }) - score;
+  if (gaps.noBackup) options.push({ problem: 'backup', points: without({ noBackup: false }) });
+  if (gaps.onlyPasskey) {
+    options.push({ problem: 'passkey', points: without({ onlyPasskey: false }) });
+  }
   // At a score of 0 a single fix may gain nothing, but the list is still worth starting.
   const open = options.filter(({ problem, points }) =>
-    problem === 'passkey' ? points > 0 : health[problem].size > 0,
+    problem === 'passkey' || problem === 'backup' ? points > 0 : health[problem].size > 0,
   );
   return open.reduce<(typeof open)[number] | null>(
     (best, each) => (!best || each.points > best.points ? each : best),

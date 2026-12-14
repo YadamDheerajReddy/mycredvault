@@ -4,13 +4,18 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-r
 import { Dialog } from '../components/Dialog.tsx';
 import { Toaster } from '../components/toast.tsx';
 import { Button, EmptyState, Keys } from '../components/ui.tsx';
+import { loadAccount } from '../features/auth/account.ts';
 import { loadPasskeys, useOnlyPasskey } from '../features/auth/passkeys.ts';
-import { lock } from '../features/auth/vault-session.ts';
+import { keepAlive, lock } from '../features/auth/vault-session.ts';
+import { AuthenticatorPage } from '../features/authenticator/AuthenticatorPage.tsx';
 import { GeneratorPage } from '../features/generator/GeneratorPage.tsx';
 import { forgetGenerated } from '../features/generator/options.ts';
+import { ActivityPage } from '../features/security/ActivityPage.tsx';
 import { watchHealth } from '../features/security/health.ts';
 import { SecurityPage } from '../features/security/SecurityPage.tsx';
-import { SettingsPage } from '../features/settings/SettingsPage.tsx';
+import { SessionsPage } from '../features/security/SessionsPage.tsx';
+import { AccountSettings } from '../features/settings/AccountSettings.tsx';
+import { DataSettings, GeneralSettings } from '../features/settings/SettingsPage.tsx';
 import { ITEM_TYPES, TYPES } from '../features/vault/item-types.ts';
 import { ItemDetail } from '../features/vault/ItemDetail.tsx';
 import { ItemEditor } from '../features/vault/ItemEditor.tsx';
@@ -20,7 +25,8 @@ import { sync, useVault } from '../features/vault/store.ts';
 import { CommandPalette } from './CommandPalette.tsx';
 import { Rail, TabBar, UnlockMoment } from './Nav.tsx';
 
-const SYNC_EVERY_MS = 60_000;
+/** Also how long a device that was signed out from another one can stay open. */
+const SYNC_EVERY_MS = 20_000;
 const ITEM_PATH = /^\/app\/vault\/[\da-f-]{36}$/;
 
 const isTyping = (target: EventTarget | null) =>
@@ -43,20 +49,25 @@ export function VaultPage() {
   const readOnly = useVault((state) => state.tamper !== null);
 
   useEffect(() => {
-    const refresh = () => {
-      if (!document.hidden) void sync();
+    const refresh = async () => {
+      if (document.hidden) return;
+      await sync();
+      // Perhaps the session was ended from another device. This signs out if so.
+      if (useVault.getState().syncError) await keepAlive();
     };
-    const timer = setInterval(refresh, SYNC_EVERY_MS);
-    addEventListener('focus', refresh);
+    const timer = setInterval(() => void refresh(), SYNC_EVERY_MS);
+    const onFocus = () => void refresh();
+    addEventListener('focus', onFocus);
     return () => {
       clearInterval(timer);
-      removeEventListener('focus', refresh);
+      removeEventListener('focus', onFocus);
     };
   }, []);
 
   // This page goes away when the vault locks, and takes everything derived from it along.
   useEffect(() => {
-    void loadPasskeys().catch(() => undefined); // only for a banner and the score
+    // Only for a banner and the score.
+    void Promise.all([loadPasskeys(), loadAccount()]).catch(() => undefined);
     const stop = watchHealth();
     return () => {
       stop();
@@ -143,8 +154,13 @@ export function VaultPage() {
               <Route path="vault/:id" element={<ItemDetail />} />
               <Route path="vault/:id/edit" element={<ItemEditor />} />
               <Route path="generator" element={<GeneratorPage />} />
+              <Route path="authenticator" element={<AuthenticatorPage />} />
               <Route path="security" element={<SecurityPage />} />
-              <Route path="settings" element={<SettingsPage />} />
+              <Route path="security/sessions" element={<SessionsPage />} />
+              <Route path="security/activity" element={<ActivityPage />} />
+              <Route path="settings" element={<GeneralSettings />} />
+              <Route path="settings/account" element={<AccountSettings />} />
+              <Route path="settings/data" element={<DataSettings />} />
               <Route path="*" element={<Navigate to="/app/vault" replace />} />
             </Routes>
           </div>
@@ -233,10 +249,10 @@ function Banners() {
           </button>
         </Banner>
       )}
-      {onlyPasskey && pathname !== '/app/settings' && (
+      {onlyPasskey && pathname !== '/app/settings/account' && (
         <Banner tone="warn" icon={<KeyRound aria-hidden="true" size={20} />}>
           You have only one passkey. If you lose that device, you can’t sign in.{' '}
-          <Link to="/app/settings" className="font-semibold underline">
+          <Link to="/app/settings/account" className="font-semibold underline">
             Add a second one
           </Link>
         </Banner>
