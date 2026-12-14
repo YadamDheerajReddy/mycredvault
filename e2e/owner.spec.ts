@@ -250,16 +250,17 @@ test('shows, copies and generates secrets', async () => {
 
   await page.keyboard.press('e');
   await click('Generate');
-  const generated = await main.getByLabel('Password', { exact: true }).inputValue();
-  expect(generated).toMatch(/^\S{20}$/);
+  const field = main.getByLabel('Password', { exact: true });
+  await expect(field).toHaveValue(/^\S{20}$/);
+  const generated = await field.inputValue();
 
   // Locking clears the clipboard and keeps the unsaved form.
   await click('Lock');
   await expect(heading('Vault locked')).toBeVisible();
-  expect(await clipboard()).toBe('');
+  await expect.poll(clipboard).toBe('');
   await unlock();
   await expect(page.getByText('Your unsaved changes were kept')).toBeVisible();
-  await expect(main.getByLabel('Password', { exact: true })).toHaveValue(generated);
+  await expect(field).toHaveValue(generated);
   await click('Save');
   await toast('Saved');
   await expect(main.getByText('Version 2')).toBeVisible();
