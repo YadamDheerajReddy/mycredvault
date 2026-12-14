@@ -22,6 +22,8 @@ export const invalid = () => new ApiFault('VALIDATION', 400, 'The request is not
 export const signedOut = () => new ApiFault('UNAUTHORIZED', 401, 'Please sign in.');
 export const forbidden = () => new ApiFault('UNAUTHORIZED', 403, 'This request is not allowed.');
 export const needsStepup = () => new ApiFault('STEPUP_REQUIRED', 403, "Confirm it's you first.");
+export const conflict = () =>
+  new ApiFault('CONFLICT', 409, 'Your vault was changed on another device.');
 export const setupClosed = () => new ApiFault('NOT_FOUND', 404, 'Setup is closed.');
 export const badPasskey = () =>
   new ApiFault('UNAUTHORIZED', 401, "We couldn't verify that passkey. Try again.");

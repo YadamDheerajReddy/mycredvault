@@ -29,6 +29,17 @@
   }
 }
 
+/* Hides a secret in a text input. See ItemEditor for why it is not a password input. */
+@utility masked {
+  -webkit-text-security: disc;
+}
+
+/* Long lists: the browser skips rows that are off screen. */
+@utility row {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 56px;
+}
+
 /* 24 px dot grid plus one soft radial glow: Doc 03 §2.3 */
 @utility bg-fortress {
   background-image:

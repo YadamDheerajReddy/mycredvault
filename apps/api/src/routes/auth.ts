@@ -2,6 +2,7 @@ import {
   loginFinishBody,
   loginStartBody,
   loginVerifyBody,
+  type PasskeyInfo,
   passkeyVerifyBody,
   recoveryKeyBody,
   type SessionInfo,
@@ -201,14 +202,31 @@ export const auth = new Hono<AppEnv>()
     return ok(c, unlockResult(user));
   })
 
+  .get('/passkeys', requireSession, async (c) => {
+    const list: PasskeyInfo[] = await drizzle(c.env.DB)
+      .select({
+        id: passkeys.id,
+        name: passkeys.name,
+        synced: passkeys.backedUp,
+        createdAt: passkeys.createdAt,
+        lastUsedAt: passkeys.lastUsedAt,
+      })
+      .from(passkeys)
+      .where(eq(passkeys.userId, c.get('session').user.id))
+      .orderBy(passkeys.createdAt);
+    return ok(c, { passkeys: list });
+  })
   .post('/webauthn/register/options', requireSession, requireStepup, async (c) =>
     ok(c, await startPasskeyRegistration(c, c.get('session').user)),
   )
 
   // Finishes setup with the first passkey, or adds another one to a live session.
   .post('/webauthn/register/verify', async (c) => {
-    const { ticket, deviceId, attestation } = await body(c, passkeyVerifyBody);
-    const passkey = await finishPasskeyRegistration(c, ticket, attestation);
+    const { ticket, deviceId, attestation, ...given } = await body(c, passkeyVerifyBody);
+    const passkey = {
+      ...(await finishPasskeyRegistration(c, ticket, attestation)),
+      ...(given.name && { name: given.name }),
+    };
     const { userId, name } = passkey;
     const db = drizzle(c.env.DB);
     const [user] = await db.select().from(users).where(eq(users.id, userId));

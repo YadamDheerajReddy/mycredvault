@@ -8,10 +8,13 @@ import {
   useState,
 } from 'react';
 
-const BUTTON = {
+export const BUTTON_BASE =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60';
+export const BUTTON = {
   primary: 'bg-accent text-base-ink hover:bg-emerald-400',
   secondary: 'border border-line bg-overlay text-fg hover:border-fg-muted',
   ghost: 'text-fg-secondary hover:text-fg',
+  danger: 'bg-danger text-base-ink hover:bg-rose-400',
 };
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -33,7 +36,7 @@ export function Button({
       type={type}
       disabled={disabled || busy}
       aria-busy={busy}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${BUTTON[variant]} ${className}`}
+      className={`${BUTTON_BASE} ${BUTTON[variant]} ${className}`}
       {...props}
     >
       {busy && <LoaderCircle aria-hidden="true" size={18} className="motion-safe:animate-spin" />}
@@ -42,7 +45,8 @@ export function Button({
   );
 }
 
-const INPUT =
+export const LABEL = 'text-[13px] leading-5 font-medium text-fg-secondary';
+export const INPUT =
   'min-h-11 w-full rounded-lg border border-line bg-base px-3 text-fg placeholder:text-fg-muted';
 
 type InputProps = InputHTMLAttributes<HTMLInputElement> & { label: string; mono?: boolean };
@@ -51,7 +55,7 @@ export function TextField({ label, mono = false, className = '', ...props }: Inp
   const id = useId();
   return (
     <div className="flex flex-col gap-1.5 text-left">
-      <label htmlFor={id} className="text-[13px] leading-5 font-medium text-fg-secondary">
+      <label htmlFor={id} className={LABEL}>
         {label}
       </label>
       <input id={id} className={`${INPUT} ${mono ? 'font-mono' : ''} ${className}`} {...props} />
@@ -67,7 +71,7 @@ export function PasswordField({ label, className = '', ...props }: Omit<InputPro
   const onKey = (event: KeyboardEvent) => setCapsLock(event.getModifierState('CapsLock'));
   return (
     <div className="flex flex-col gap-1.5 text-left">
-      <label htmlFor={id} className="text-[13px] leading-5 font-medium text-fg-secondary">
+      <label htmlFor={id} className={LABEL}>
         {label}
       </label>
       <div className="relative">

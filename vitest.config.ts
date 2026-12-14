@@ -6,7 +6,7 @@ export default defineConfig({
       {
         test: {
           name: 'unit',
-          include: ['packages/*/test/**/*.test.ts'],
+          include: ['packages/*/test/**/*.test.ts', 'apps/web/test/**/*.test.ts'],
           benchmark: { include: ['packages/*/bench/**/*.bench.ts'] },
           environment: 'node',
         },

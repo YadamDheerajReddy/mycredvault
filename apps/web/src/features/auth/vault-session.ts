@@ -1,10 +1,11 @@
-import type { SessionInfo, UnlockResult } from '@mcv/shared/auth';
+import type { PasskeyInfo, SessionInfo, UnlockResult } from '@mcv/shared/auth';
 import type { KeyRing } from '@mcv/crypto';
 import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
 import { api, ApiFailure } from '../../lib/api.ts';
+import { clearClipboard } from '../../lib/clipboard.ts';
 import { deviceId, remember } from '../../lib/local-store.ts';
 import { type LockReason, useSession } from '../../lib/session.ts';
 
@@ -41,6 +42,8 @@ type PasskeyCheck = { ticket: string; options: PublicKeyCredentialRequestOptions
 type PasskeyCreation = { ticket: string; options: PublicKeyCredentialCreationOptionsJSON };
 
 let ring: KeyRing | undefined;
+/** Set once the vault has been opened. Contains the crypto, so it is loaded late too. */
+let vaultStore: typeof import('../vault/store.ts') | undefined;
 let recoveryKey: Uint8Array | undefined;
 let pendingLogin: { exportKey: Uint8Array; check: PasskeyCheck } | undefined;
 let pendingPasskey: PasskeyCreation | undefined;
@@ -54,9 +57,11 @@ function forget(...buffers: (Uint8Array | undefined)[]) {
   for (const buffer of buffers) buffer?.fill(0);
 }
 
-/** Wipes every key and half-finished step. */
-function wipeAll() {
+/** Wipes every key, the decrypted vault and half-finished steps. */
+function wipeAll(keepDraft = false) {
+  vaultStore?.close(keepDraft); // first, because sealing a draft needs the keys
   ring?.wipe();
+  void clearClipboard();
   forget(recoveryKey, pendingLogin?.exportKey);
   recoveryKey = undefined;
   pendingLogin = undefined;
@@ -76,7 +81,12 @@ function becomeAnonymous(notice: string | null) {
   useSession.setState({ phase: 'anonymous', info: null, notice });
 }
 
-const becomeUnlocked = (info: SessionInfo) => useSession.setState({ phase: 'unlocked', info });
+async function becomeUnlocked(info: SessionInfo) {
+  const [keys, store] = await Promise.all([keyRing(), import('../vault/store.ts')]);
+  vaultStore = store;
+  useSession.setState({ phase: 'unlocked', info });
+  void store.open(keys, info.user.id);
+}
 
 const SESSION_ENDED = 'Your session has ended. Please sign in again.';
 
@@ -99,7 +109,7 @@ export async function keepAlive(): Promise<void> {
 
 export function lock(reason: LockReason): void {
   if (useSession.getState().phase !== 'unlocked') return;
-  wipeAll();
+  wipeAll(true);
   useSession.setState({ phase: 'locked', lockReason: reason });
 }
 
@@ -152,7 +162,13 @@ export class PasskeyCancelled extends Error {
 async function prompt<T>(ask: () => Promise<T>): Promise<T> {
   try {
     return await ask();
-  } catch {
+  } catch (error) {
+    if ((error as Error).name === 'InvalidStateError') {
+      throw new ApiFailure(
+        'CONFLICT',
+        'That device already has a passkey for your vault. Use a different one.',
+      );
+    }
     throw new PasskeyCancelled();
   }
 }
@@ -164,11 +180,18 @@ async function getPasskey(options: PublicKeyCredentialRequestOptionsJSON) {
 
 async function stepUp(): Promise<void> {
   const { ticket, options } = await api<PasskeyCheck>('/auth/stepup/options', {});
-  await api('/auth/stepup', { ticket, assertion: await getPasskey(options) });
+  const assertion = await getPasskey(options);
+  try {
+    await api('/auth/stepup', { ticket, assertion });
+  } catch (error) {
+    // Not "unauthorized": the unlock screen would blame the password.
+    if (!(error instanceof ApiFailure) || error.code !== 'UNAUTHORIZED') throw error;
+    throw new ApiFailure('STEPUP_REQUIRED', error.message);
+  }
 }
 
 /** Runs an action, and confirms with a passkey first if the server asks for it. */
-async function withStepUp<T>(action: () => Promise<T>): Promise<T> {
+export async function withStepUp<T>(action: () => Promise<T>): Promise<T> {
   try {
     return await action();
   } catch (error) {
@@ -225,7 +248,7 @@ async function openVault({ keys, ...info }: UnlockResult, exportKey: Uint8Array)
       'The server returned keys that do not match your password. Your vault was not opened.',
     );
   }
-  becomeUnlocked(info);
+  await becomeUnlocked(info);
 }
 
 // ---- Unlock ----------------------------------------------------------------
@@ -280,8 +303,11 @@ export async function signUp(input: {
   useSession.setState({ info });
 }
 
+export const listPasskeys = async () =>
+  (await api<{ passkeys: PasskeyInfo[] }>('/auth/passkeys')).passkeys;
+
 /** Creates a passkey and returns its name. The first one activates the account. */
-export async function addPasskey(): Promise<string> {
+export async function addPasskey(givenName?: string): Promise<string> {
   const isFirst = pendingPasskey !== undefined;
   const { ticket, options } =
     pendingPasskey ??
@@ -292,12 +318,13 @@ export async function addPasskey(): Promise<string> {
     ticket,
     deviceId: await deviceId(),
     attestation,
+    ...(givenName && { name: givenName }),
   });
   if (isFirst) {
     pendingPasskey = undefined;
     const { info } = useSession.getState();
     if (info) {
-      becomeUnlocked(info);
+      await becomeUnlocked(info);
       await remember('email', info.user.email);
     }
   }

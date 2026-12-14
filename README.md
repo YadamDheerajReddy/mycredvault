@@ -3,7 +3,7 @@
 A zero-knowledge personal vault. Everything is encrypted in the browser; the server stores only ciphertext.
 React SPA and Hono API on one Cloudflare Worker, with D1 for storage.
 
-**Status:** Phase 2 (setup, sign-in, lock and unlock). The vault is still empty: items come in Phase 3.
+**Status:** Phase 3 (encrypted vault: logins, notes, cards, identities and API keys). Next: design system and tools.
 
 ## Run it
 

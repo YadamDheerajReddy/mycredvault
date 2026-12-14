@@ -10,8 +10,11 @@ export const ok = <T extends object>(c: Ctx, data: T) => c.json<ApiOk<T>>({ ok: 
 
 /** Parses the JSON body. The error never says which field was wrong. */
 export async function body<S extends z.ZodType>(c: Ctx, schema: S): Promise<z.output<S>> {
-  const json: unknown = await c.req.json().catch(() => undefined);
-  const result = schema.safeParse(json);
+  return valid(schema, await c.req.json().catch(() => undefined));
+}
+
+export function valid<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
+  const result = schema.safeParse(value);
   if (!result.success) throw invalid();
   return result.data;
 }

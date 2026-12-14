@@ -76,6 +76,8 @@ export const passkeyVerifyBody = z.strictObject({
   ticket,
   deviceId,
   attestation: attestationSchema,
+  /** Defaults to the browser and system, which is wrong for a phone used over a QR code. */
+  name: z.string().trim().min(1).max(50).optional(),
 });
 
 export const loginStartBody = z.strictObject({
@@ -112,6 +114,15 @@ export type SessionInfo = {
   user: { id: string; email: string };
   /** False until the owner has proved they saved the Recovery Key. */
   recoveryKitConfirmed: boolean;
+};
+
+export type PasskeyInfo = {
+  id: string;
+  name: string;
+  /** Synced by the passkey provider, so losing one device does not lose the passkey. */
+  synced: boolean;
+  createdAt: number;
+  lastUsedAt: number | null;
 };
 
 export type UnlockResult = SessionInfo & { keys: LockedKeys; vaultRevision: number };

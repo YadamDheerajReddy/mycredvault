@@ -14,6 +14,7 @@ export const LIMITS = {
   setup_ip: { limit: 20, windowMs: MINUTE },
   unlock: { limit: 10, windowMs: 15 * MINUTE },
   webauthn: { limit: 10, windowMs: 15 * MINUTE },
+  vault: { limit: 300, windowMs: MINUTE },
   pwned_ip: { limit: 30, windowMs: MINUTE },
 } as const;
 
