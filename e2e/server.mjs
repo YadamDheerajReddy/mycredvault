@@ -16,6 +16,16 @@ if (migrated.status !== 0) process.exit(1);
 const vars = { ...(await localVars(`http://localhost:${PORT}`)), SETUP_TOKEN };
 const flags = Object.entries(vars).flatMap(([key, value]) => ['--var', `${key}:${value}`]);
 const args = ['dev', '--port', PORT, '--persist-to', state, ...flags];
-const worker = spawn(process.execPath, [wrangler, ...args], { stdio: 'inherit', env });
+const worker = spawn(process.execPath, [wrangler, ...args], { env });
+for (const stream of ['stdout', 'stderr']) {
+  worker[stream].on('data', (data) => {
+    process[stream].write(data);
+    // Workers allow less during start-up than tests do, so only this run can tell.
+    if (String(data).includes('Warm-up failed')) {
+      worker.kill();
+      process.exit(1);
+    }
+  });
+}
 worker.on('exit', (code) => process.exit(code ?? 1));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => worker.kill(signal));
