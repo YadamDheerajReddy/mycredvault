@@ -6,6 +6,8 @@
     <meta name="theme-color" content="#070B14" />
     <meta name="description" content="A zero-knowledge personal vault. Encrypted on your device." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- App.tsx asks this first. Starting now saves a round trip. -->
+    <link rel="preload" as="fetch" href="/api/auth/session" crossorigin />
     <title>MyCredVault</title>
   </head>
   <body>

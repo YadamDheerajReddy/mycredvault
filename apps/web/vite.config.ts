@@ -14,8 +14,25 @@ function cloudflareHeaders(): Plugin {
   };
 }
 
+/** Fetches the main font along with the code. Otherwise text waits until the code has run. */
+function preloadFont(): Plugin {
+  return {
+    name: 'mcv-preload-font',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle }) {
+        const font = Object.keys(bundle ?? {}).find((name) => /\/inter-latin-wght-/.test(name));
+        if (!font) throw new Error('The main font is missing from the build.');
+        const attrs = { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '' };
+        return [{ tag: 'link', attrs: { ...attrs, href: `/${font}` }, injectTo: 'head' }];
+      },
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), cloudflareHeaders()],
+  plugins: [react(), tailwindcss(), cloudflareHeaders(), preloadFont()],
   build: {
     assetsInlineLimit: 0, // the CSP blocks data: fonts and scripts
     modulePreload: { polyfill: false },
