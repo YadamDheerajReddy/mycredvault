@@ -70,7 +70,7 @@ export function GeneralSettings() {
       </section>
       <section className="flex flex-col gap-4">
         <h2 className="heading-2">Locking</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <SelectField
             label="Lock when you are away for"
             options={AUTO_LOCK}

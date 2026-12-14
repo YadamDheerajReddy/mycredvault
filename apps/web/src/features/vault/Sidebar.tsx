@@ -65,7 +65,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         {row('', 'All items', Layers)}
         {row('filter=favorites', 'Favourites', Star)}
         {row('filter=expiring', 'Expiring', CalendarClock)}
-        {ITEM_TYPES.map((type) => row(`type=${type}`, TYPES[type].plural, TYPES[type].icon))}
+        {/* Only the types in use, or the tools below would not fit on a small screen. */}
+        {ITEM_TYPES.filter((type) => items.some(({ item }) => item.type === type)).map((type) =>
+          row(`type=${type}`, TYPES[type].plural, TYPES[type].icon),
+        )}
       </ul>
       <section>
         <div className="flex items-center justify-between pl-2">

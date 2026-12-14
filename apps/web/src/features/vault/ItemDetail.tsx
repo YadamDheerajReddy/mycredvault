@@ -124,7 +124,7 @@ function Detail({ entry }: { entry: VaultItem }) {
         )}
       </header>
 
-      <div className={xray ? 'grid items-start gap-5 @xl:grid-cols-2' : 'contents'}>
+      <div className={xray ? 'grid grid-cols-1 items-start gap-5 @xl:grid-cols-2' : 'contents'}>
         <div className="flex min-w-0 flex-col gap-5">
           {xray && <h2 className="font-semibold text-accent">What you see</h2>}
           {item.type === 'card' && <CardVisual card={item} />}

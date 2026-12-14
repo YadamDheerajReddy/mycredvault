@@ -131,7 +131,7 @@ function ColumnsDialog({ rows, columns: guessed, onDone, onClose }: ColumnsProps
       <p className="text-pretty text-fg-secondary">
         Check the match. Columns you leave out are kept as hidden fields.
       </p>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {Object.entries(COLUMNS).map(([key, label]) => (
           <div key={key} className="flex flex-col gap-1.5">
             <label htmlFor={`${id}-${key}`} className={LABEL}>

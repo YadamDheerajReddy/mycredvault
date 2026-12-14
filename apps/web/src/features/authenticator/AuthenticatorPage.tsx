@@ -10,7 +10,7 @@ import { messageOf } from '../../lib/errors.ts';
 import { fromValues, subtitle } from '../vault/item-types.ts';
 import { Monogram } from '../vault/Monogram.tsx';
 import { changeItem, saveItem, useVault, type VaultItem } from '../vault/store.ts';
-import { seedsOf } from './totp.ts';
+import { parseTotp, seedsOf } from './totp.ts';
 import { TotpCode, useCode } from './TotpCode.tsx';
 import { TotpInput } from './TotpInput.tsx';
 
@@ -38,7 +38,7 @@ export function AuthenticatorPage() {
         {codes.length > 0 && add}
       </header>
       {codes.length > 0 ? (
-        <ul className="grid gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
           {codes.map(({ id, uri, label, entry }) => (
             <CodeCard key={`${entry.id}-${id}`} entry={entry} uri={uri} label={label} />
           ))}
@@ -104,6 +104,9 @@ function AddCode({ onClose }: { onClose: () => void }) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const totp = data.get('totp') as string;
+    if (!parseTotp(totp)) {
+      return setError('That is not a setup key. It has only the letters A to Z and digits 2 to 7.');
+    }
     setBusy(true);
     setError('');
     try {

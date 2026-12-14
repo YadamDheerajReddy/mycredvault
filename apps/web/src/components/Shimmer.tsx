@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 const GLYPHS = '#%&@$*+=<>~0123456789abcdef';
 const DURATION_MS = 400;
+const FRAME_MS = 50;
 
 function noise(text: string): string {
   const random = crypto.getRandomValues(new Uint8Array(text.length));
@@ -16,12 +17,15 @@ export function Shimmer({ text, on }: { text: string; on: boolean }) {
   const running = shown !== null;
   useEffect(() => {
     if (!running) return;
-    const timer = setInterval(() => setShown(noise(text)), 50);
-    const stop = setTimeout(() => setShown(null), DURATION_MS);
-    return () => {
+    // One timer for both: a second one to stop could be overtaken by the next noise,
+    // and the text would stay unreadable.
+    let frames = DURATION_MS / FRAME_MS;
+    const timer = setInterval(() => {
+      if (--frames > 0) return setShown(noise(text));
       clearInterval(timer);
-      clearTimeout(stop);
-    };
+      setShown(null);
+    }, FRAME_MS);
+    return () => clearInterval(timer);
   }, [running, text]);
   return shown ?? text;
 }
