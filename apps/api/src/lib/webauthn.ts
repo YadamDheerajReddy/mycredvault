@@ -30,6 +30,7 @@ export async function startPasskeyRegistration(c: Ctx, user: { id: string; email
     rpID: c.env.RP_ID,
     userID: new TextEncoder().encode(user.id),
     userName: user.email,
+    userDisplayName: user.email, // phones refuse an empty one when scanning the QR code
     attestationType: 'none',
     excludeCredentials: existing.map((key) => ({ id: key.credentialId })),
     authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
