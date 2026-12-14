@@ -369,6 +369,7 @@ export const auth = new Hono<AppEnv>()
       ...statements,
       auditEvent(c, 'auth.backup_codes_changed', { userId: user.id, sessionId }),
     ]);
+    alert(c, 'auth.backup_codes_changed', user);
     return ok(c, { backupCodes: codes });
   })
 

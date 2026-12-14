@@ -1,6 +1,6 @@
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from '../env.ts';
-import { forbidden, needsStepup, signedOut } from '../lib/errors.ts';
+import { forbidden, needsStepup, signedOut, wrongType } from '../lib/errors.ts';
 import { limit } from '../lib/ratelimit.ts';
 import { loadSession, stepupActive } from '../lib/sessions.ts';
 
@@ -9,6 +9,18 @@ export const csrf = createMiddleware<AppEnv>(async (c, next) => {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
     const sameOrigin = c.req.header('Origin') === c.env.APP_ORIGIN;
     if (!sameOrigin || c.req.header('X-MCV') !== '1') throw forbidden();
+  }
+  await next();
+});
+
+/** Parts of files are text, everything else is JSON (ASVS 13.2.5). */
+export const contentType = createMiddleware<AppEnv>(async (c, next) => {
+  const { method, path } = c.req;
+  if (method !== 'GET' && method !== 'HEAD') {
+    const expected =
+      method === 'PUT' && path.startsWith('/api/files/') ? 'text/plain' : 'application/json';
+    const given = c.req.header('Content-Type')?.split(';')[0]?.trim().toLowerCase();
+    if (given !== expected) throw wrongType();
   }
   await next();
 });

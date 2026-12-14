@@ -18,6 +18,9 @@ import { type CodeFactor, finishSignIn, preload, startSignIn } from './vault-ses
 
 const PRELOAD_AFTER_MS = 500;
 
+const QUIET_LINK =
+  'inline-flex min-h-11 items-center text-fg-secondary underline-offset-4 hover:text-fg hover:underline';
+
 const OTHER_WAY: Record<Factor, string> = {
   passkey: 'Use a passkey',
   totp: 'Use an authenticator code',
@@ -123,12 +126,14 @@ function PasswordStep({ onDone }: { onDone: (factors: Factor[]) => void }) {
       <Button type="submit" busy={busy} disabled={!token}>
         {busy ? 'Unlocking…' : 'Continue'}
       </Button>
-      <Link
-        to="/recover"
-        className="inline-flex min-h-11 items-center self-center text-fg-secondary underline-offset-4 hover:text-fg hover:underline"
-      >
-        Forgot your master password?
-      </Link>
+      <div className="flex flex-col items-center">
+        <Link to="/recover" className={QUIET_LINK}>
+          Forgot your master password?
+        </Link>
+        <Link to="/security" className={QUIET_LINK}>
+          How your secrets are protected
+        </Link>
+      </div>
     </form>
   );
 }

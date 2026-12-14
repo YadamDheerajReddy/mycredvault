@@ -6,6 +6,18 @@
     <meta name="theme-color" content="#070B14" />
     <meta name="description" content="A zero-knowledge personal vault. Encrypted on your device." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="MyCredVault" />
+    <meta
+      property="og:description"
+      content="Your secrets. Only yours. The server stores scrambled bytes."
+    />
+    <meta
+      property="og:image"
+      content="https://mycredvault.dheerajr205.workers.dev/icons/share.png"
+    />
     <!-- App.tsx asks this first. Starting now saves a round trip. -->
     <link rel="preload" as="fetch" href="/api/auth/session" crossorigin />
     <title>MyCredVault</title>

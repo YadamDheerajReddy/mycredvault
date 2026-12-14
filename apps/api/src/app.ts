@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { AppEnv } from './env.ts';
 import { ApiFault, invalid } from './lib/errors.ts';
-import { csrf } from './middleware/guards.ts';
+import { contentType, csrf } from './middleware/guards.ts';
 import { securityHeaders } from './middleware/headers.ts';
 import { auth } from './routes/auth.ts';
 import { files } from './routes/files.ts';
@@ -30,7 +30,7 @@ export function createApp() {
   const app = new Hono<AppEnv>();
 
   app.use(securityHeaders);
-  app.use('/api/*', csrf, (c, next) => {
+  app.use('/api/*', csrf, contentType, (c, next) => {
     const { path } = c.req;
     if (path.startsWith('/api/vault/')) return vaultBody(c, next);
     return (path.startsWith('/api/files/') ? partBody : smallBody)(c, next);
@@ -59,6 +59,10 @@ export function createApp() {
 
   // Uniform errors: only an ApiFault's own message ever leaves the Worker.
   app.onError((err, c) => {
+    // For the log of the Worker. Neither the message nor the address of the request:
+    // a message may quote data, and an address may hold an id.
+    if (!(err instanceof ApiFault)) console.error(`Unexpected ${err.name}`);
+    else if (err.status === 403 && err.code === 'UNAUTHORIZED') console.warn('Request refused');
     const { code, status, message } =
       err instanceof ApiFault
         ? err

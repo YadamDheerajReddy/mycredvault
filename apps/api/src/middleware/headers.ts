@@ -6,6 +6,9 @@ import type { AppEnv } from '../env.ts';
 export const securityHeaders = createMiddleware<AppEnv>(async (c, next) => {
   await next();
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
-  if (c.req.path === '/api' || c.req.path.startsWith('/api/'))
+  if (c.req.path === '/api' || c.req.path.startsWith('/api/')) {
     c.header('Cache-Control', 'no-store');
+    // Opened by itself, an answer is saved and never shown as a page.
+    c.header('Content-Disposition', 'attachment; filename="api.json"');
+  }
 });

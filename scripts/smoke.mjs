@@ -35,6 +35,16 @@ if (script) {
 const deep = await get('/login');
 check('/login falls back to the app', deep.text.includes('<div id="root">'));
 
+for (const [path, type, text] of [
+  ['/security', 'text/html', '<div id="root">'],
+  ['/manifest.webmanifest', 'application/manifest+json', '"start_url"'],
+  ['/.well-known/security.txt', 'text/plain', 'Contact:'],
+]) {
+  const file = await get(path);
+  const given = file.res.headers.get('Content-Type') ?? '';
+  check(`${path} is there`, given.startsWith(type) && file.text.includes(text), given);
+}
+
 const health = await get('/api/health');
 check('/api/health is ok', health.res.status === 200 && JSON.parse(health.text).ok === true);
 check('/api/health is not cached', health.res.headers.get('Cache-Control') === 'no-store');
