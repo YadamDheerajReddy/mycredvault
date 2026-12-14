@@ -5,21 +5,25 @@ import {
   Folder as FolderIcon,
   FolderPlus,
   Layers,
-  LockKeyhole,
   LogOut,
   type LucideIcon,
   Pencil,
   Settings,
+  ShieldCheck,
   Star,
   Tag,
   Trash2,
+  WandSparkles,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Dialog } from '../../components/Dialog.tsx';
 import { Button, ErrorNote, TextField } from '../../components/ui.tsx';
 import { messageOf } from '../../lib/errors.ts';
-import { lock, signOut } from '../auth/vault-session.ts';
+import { LockChip } from '../auth/LockChip.tsx';
+import { useOnlyPasskey } from '../auth/passkeys.ts';
+import { signOut } from '../auth/vault-session.ts';
+import { scoreOf, useHealth } from '../security/health.ts';
 import { ITEM_TYPES, TYPES } from './item-types.ts';
 import { inCollection } from './search.ts';
 import { changeFolders, useVault } from './store.ts';
@@ -29,6 +33,8 @@ const COLORS = ['emerald', 'cyan', 'violet', 'amber', 'rose', 'sky'];
 /** Lists, folders and tags. `onNavigate` closes the menu on small screens. */
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { items, folders, tamper } = useVault();
+  const { health, ready, scores } = useHealth();
+  const onlyPasskey = useOnlyPasskey();
   const [editing, setEditing] = useState<Folder | 'new' | null>(null);
   const tags = useMemo(
     () =>
@@ -96,20 +102,23 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <ul>{tags.map((tag) => row(String(new URLSearchParams({ tag })), tag, Tag))}</ul>
         </section>
       )}
+      <ul>
+        <Row to="/app/generator" text="Generator" icon={WandSparkles} onNavigate={onNavigate} />
+        <Row to="/app/security" text="Security" icon={ShieldCheck} onNavigate={onNavigate}>
+          {ready && scores.size > 0 && (
+            <span className="small font-medium text-accent tabular-nums">
+              {scoreOf(health, onlyPasskey)}
+            </span>
+          )}
+        </Row>
+      </ul>
       <ul className="mt-auto">
         {row('filter=archive', 'Archive', Archive)}
         {row('filter=trash', 'Trash', Trash2)}
         <Row to="/app/settings" text="Settings" icon={Settings} onNavigate={onNavigate} />
       </ul>
-      <div className="flex gap-2 border-t border-line pt-3">
-        <Button
-          variant="secondary"
-          className="flex-1"
-          onClick={() => lock('manual')}
-          title="Lock (L)"
-        >
-          <LockKeyhole aria-hidden="true" size={18} /> Lock
-        </Button>
+      <div className="flex flex-col gap-1 border-t border-line pt-3">
+        <LockChip />
         <Button variant="ghost" onClick={() => void signOut()}>
           <LogOut aria-hidden="true" size={18} /> Sign out
         </Button>
@@ -146,7 +155,7 @@ function Row({ to, text, icon: Icon, onNavigate, children }: RowProps) {
         onClick={onNavigate}
         className="flex min-h-10 items-center gap-3 rounded-lg px-2 text-fg-secondary hover:text-fg aria-[current]:bg-accent/12 aria-[current]:text-fg"
       >
-        <Icon aria-hidden="true" size={18} className="shrink-0" />
+        <Icon aria-hidden="true" size={18} strokeWidth={1.75} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{text}</span>
         {children}
       </Link>

@@ -18,6 +18,7 @@ import {
   signIn,
   startLogin,
   stepUp,
+  testEnv,
   wipeDatabase,
 } from './helpers.ts';
 
@@ -471,6 +472,15 @@ describe('breach check', () => {
     const { browser } = await createOwner();
     expect((await browser.request('/api/tools/pwned/ABCDE')).status).toBe(200);
     expect(await new Browser().fail('/api/tools/pwned/ABCDE')).toBe('401 UNAUTHORIZED');
+  });
+
+  it('lets the owner check a whole vault, but not without end', async () => {
+    const { browser } = await createOwner();
+    for (let i = 0; i < 35; i++) {
+      expect((await browser.request('/api/tools/pwned/ABCDE')).status).toBe(200);
+    }
+    await testEnv.DB.prepare("UPDATE rate_limits SET count = 600 WHERE scope = 'pwned'").run();
+    expect(await browser.fail('/api/tools/pwned/ABCDE')).toBe('429 RATE_LIMITED');
   });
 });
 

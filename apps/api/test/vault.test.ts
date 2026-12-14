@@ -224,12 +224,26 @@ describe('trash', () => {
   });
 });
 
+describe('the stored record', () => {
+  it('is the whole row, and belongs to its owner', async () => {
+    const id = uuidv7();
+    await save(0, put(id));
+    const { record } = await browser.call<{ record: object }>(`/api/vault/items/${id}`);
+    expect([record]).toEqual(await rows('SELECT * FROM vault_items'));
+    expect(record).toMatchObject({ id, envelope: sealed(SIZE, '1'), envelope_size: 528 });
+
+    expect(await browser.fail(`/api/vault/items/${uuidv7()}`)).toBe('404 NOT_FOUND');
+    expect(await browser.fail('/api/vault/items/x')).toBe('400 VALIDATION');
+  });
+});
+
 describe('access', () => {
   it('needs a session on every route', async () => {
     const stranger = new Browser();
     const id = uuidv7();
     expect(await stranger.fail('/api/vault/sync?since=0')).toBe('401 UNAUTHORIZED');
     expect(await stranger.fail(`/api/vault/items/${id}/history`)).toBe('401 UNAUTHORIZED');
+    expect(await stranger.fail(`/api/vault/items/${id}`)).toBe('401 UNAUTHORIZED');
     expect(await stranger.fail('/api/vault/batch', batch(0, await put(id)))) //
       .toBe('401 UNAUTHORIZED');
     expect(await stranger.fail('/api/vault/tamper', {})).toBe('401 UNAUTHORIZED');

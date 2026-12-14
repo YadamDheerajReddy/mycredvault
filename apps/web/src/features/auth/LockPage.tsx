@@ -1,3 +1,4 @@
+import { LockKeyhole } from 'lucide-react';
 import { type SubmitEvent, useEffect, useState } from 'react';
 import { Button, CardPage, ErrorNote, Heading, PasswordField } from '../../components/ui.tsx';
 import { messageOf } from '../../lib/errors.ts';
@@ -36,13 +37,16 @@ export function LockPage() {
   };
 
   return (
-    <CardPage>
+    <CardPage backdrop={<Silhouette />}>
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-5">
         <span
           aria-hidden="true"
-          className="flex size-14 items-center justify-center self-center rounded-full bg-accent/12 text-xl font-semibold text-accent uppercase"
+          className="relative flex size-14 items-center justify-center self-center rounded-full bg-accent/12 text-xl font-semibold text-accent uppercase"
         >
           {email[0]}
+          <span className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full border border-line bg-overlay motion-safe:animate-snap">
+            <LockKeyhole size={13} />
+          </span>
         </span>
         <Heading title="Vault locked">{REASON[lockReason]}</Heading>
         <p className="truncate text-center text-[13px] leading-5 text-fg-secondary">{email}</p>
@@ -65,3 +69,19 @@ export function LockPage() {
     </CardPage>
   );
 }
+
+/** The shape of a vault behind the card. Always the same: there is no real data left. */
+const Silhouette = () => (
+  <div
+    aria-hidden="true"
+    className="pointer-events-none absolute inset-0 flex gap-6 overflow-hidden p-6 opacity-50 blur-md"
+  >
+    {['w-56', 'w-80', 'flex-1'].map((width) => (
+      <div key={width} className={`flex shrink-0 flex-col gap-4 ${width}`}>
+        {Array.from({ length: 10 }, (_, i) => (
+          <span key={i} className="h-12 shrink-0 rounded-lg bg-line" />
+        ))}
+      </div>
+    ))}
+  </div>
+);

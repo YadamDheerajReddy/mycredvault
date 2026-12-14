@@ -1,24 +1,36 @@
-import type { PasskeyInfo } from '@mcv/shared/auth';
 import { KeyRound } from 'lucide-react';
-import { type SubmitEvent, useCallback, useEffect, useState } from 'react';
+import { type SubmitEvent, useEffect, useState } from 'react';
 import { showToast } from '../../components/toast.tsx';
-import { Button, ErrorNote, TextField } from '../../components/ui.tsx';
+import { Button, Choice, ErrorNote, Keys, TextField } from '../../components/ui.tsx';
 import { messageOf } from '../../lib/errors.ts';
-import { addPasskey, listPasskeys } from '../auth/vault-session.ts';
+import { setTheme, THEMES, useTheme } from '../../lib/theme.ts';
+import { loadPasskeys, usePasskeys } from '../auth/passkeys.ts';
+import { addPasskey } from '../auth/vault-session.ts';
 
 const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' });
 
+const SHORTCUTS: [keys: string, text: string][] = [
+  ['Ctrl K', 'Search everything, or run a command'],
+  ['/', 'Search the list'],
+  ['N', 'New item'],
+  ['E', 'Edit the open item'],
+  ['Esc', 'Close the open item'],
+  ['↑ ↓', 'Move through the list'],
+  ['Ctrl C', 'Copy the password of the selected row'],
+  ['Ctrl B', 'Copy the username of the selected row'],
+  ['L', 'Lock the vault'],
+];
+
 /** /app/settings. The other settings arrive in Phase 5. */
 export function SettingsPage() {
-  const [passkeys, setPasskeys] = useState<PasskeyInfo[]>([]);
+  const passkeys = usePasskeys((state) => state.passkeys);
+  const theme = useTheme((state) => state.theme);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const load = useCallback(
-    () => listPasskeys().then(setPasskeys, (failure: unknown) => setError(messageOf(failure))),
-    [],
-  );
-  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    loadPasskeys().catch((failure: unknown) => setError(messageOf(failure)));
+  }, []);
 
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -28,7 +40,7 @@ export function SettingsPage() {
     try {
       await addPasskey((new FormData(form).get('name') as string).trim());
       form.reset();
-      await load();
+      await loadPasskeys();
       showToast('Passkey added');
     } catch (failure) {
       setError(messageOf(failure));
@@ -37,16 +49,21 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-5 sm:p-8">
-      <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-10 p-5 sm:p-8">
+      <h1 className="heading-1">Settings</h1>
       <section className="flex flex-col gap-4">
-        <h2 className="font-semibold">Passkeys</h2>
+        <h2 className="heading-2">Appearance</h2>
+        <Choice label="Theme" options={THEMES} value={theme} onChange={setTheme} />
+        <p className="small text-fg-secondary">Saved on this device only.</p>
+      </section>
+      <section className="flex flex-col gap-4">
+        <h2 className="heading-2">Passkeys</h2>
         <p className="text-pretty text-fg-secondary">
           You need one of these, plus your master password, to sign in. Keep at least two on
           different devices, such as this computer and your phone.
         </p>
-        <ul className="divide-y divide-line rounded-xl border border-line bg-raised">
-          {passkeys.map(({ id, name, synced, createdAt, lastUsedAt }) => (
+        <ul className="card divide-y divide-line">
+          {passkeys?.map(({ id, name, synced, createdAt, lastUsedAt }) => (
             <li key={id} className="flex items-center gap-3 px-4 py-3">
               <KeyRound aria-hidden="true" size={18} className="shrink-0 text-accent" />
               <div className="min-w-0">
@@ -78,6 +95,19 @@ export function SettingsPage() {
             choose “phone or tablet” in the browser’s window and scan the code.
           </p>
         </form>
+      </section>
+      <section className="flex flex-col gap-4 max-md:hidden">
+        <h2 className="heading-2">Keyboard shortcuts</h2>
+        <dl className="card divide-y divide-line">
+          {SHORTCUTS.map(([keys, text]) => (
+            <div key={keys} className="flex items-center justify-between gap-4 px-4 py-2.5">
+              <dt className="text-fg-secondary">{text}</dt>
+              <dd className="shrink-0">
+                <Keys keys={keys} />
+              </dd>
+            </div>
+          ))}
+        </dl>
       </section>
     </div>
   );

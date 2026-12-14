@@ -81,4 +81,6 @@ export type SyncResult = {
   manifest: { manifest: string; signature: string } | null;
   next: { since: number; after: string } | null;
 };
+/** One row of the table, exactly as the server stores it. Shown in X-Ray Mode. */
+export type ItemRecord = Record<string, string | number | null>;
 export type ItemVersion = Omit<SyncedItem, 'id'> & { createdAt: number };

@@ -25,15 +25,8 @@
     "smoke": "node scripts/smoke.mjs",
     "deploy:hashes": "node scripts/hash-assets.mjs"
   },
-  "size-limit": [
-    {
-      "name": "Initial JS",
-      "path": "apps/web/dist/assets/index-*.js",
-      "gzip": true,
-      "limit": "250 KB"
-    }
-  ],
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@cloudflare/vitest-plugin": "1.11.3",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.0",

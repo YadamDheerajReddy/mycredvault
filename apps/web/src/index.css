@@ -1,23 +1,54 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
 
-/* Colour tokens: Doc 03 §2.1 */
+/* Colour tokens: Doc 03 §2.1. `fg-muted` is lighter than the brief's #64748B, which
+   misses the 4.5:1 contrast the brief also asks for. */
 @theme {
   --color-base: #070b14;
   --color-raised: #0e1526;
   --color-overlay: #131c31;
   --color-line: #1e293b;
-  --color-base-ink: #070b14;
   --color-fg: #f1f5f9;
   --color-fg-secondary: #94a3b8;
-  --color-fg-muted: #64748b;
+  --color-fg-muted: #8190a8;
   --color-accent: #10b981;
   --color-glow: #22d3ee;
-  --color-violet: #8b5cf6;
+  --color-violet: #a78bfa;
   --color-warn: #f59e0b;
-  --color-danger: #f43f5e;
+  --color-danger: #fb5d78;
   --color-info: #38bdf8;
-  --font-sans: 'Inter', system-ui, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', monospace;
+  /* Text on top of accent, glow and danger. */
+  --color-ink: #070b14;
+  --color-edge: rgb(255 255 255 / 0.04);
+  --color-dot: rgb(255 255 255 / 0.03);
+  --font-sans: 'Inter Variable', system-ui, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+/* Set on <html> by lib/theme.ts. Darker accents than the brief's #059669, for contrast. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-base: #f8fafc;
+  --color-raised: #ffffff;
+  --color-overlay: #ffffff;
+  --color-line: #d5dce6;
+  --color-fg: #0f172a;
+  --color-fg-secondary: #475569;
+  --color-fg-muted: #5d6b80;
+  --color-accent: #047857;
+  --color-glow: #0e7490;
+  --color-violet: #6d28d9;
+  --color-warn: #a34a06;
+  --color-danger: #be123c;
+  --color-info: #0369a1;
+  --color-ink: #ffffff;
+  --color-edge: transparent;
+  --color-dot: rgb(15 23 42 / 0.05);
 }
 
 @layer base {
@@ -27,6 +58,36 @@
     font-size: 15px;
     line-height: 24px;
   }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 6px --alpha(var(--color-accent) / 15%);
+  }
+}
+
+/* Type scale: Doc 03 §2.2 */
+@utility heading-1 {
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+@utility heading-2 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+@utility small {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* Cards get a faint light on their top edge instead of a shadow: Doc 03 §2.3 */
+@utility card {
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background-color: var(--color-raised);
+  box-shadow: inset 0 1px 0 var(--color-edge);
 }
 
 /* Hides a secret in a text input. See ItemEditor for why it is not a password input. */
@@ -44,7 +105,7 @@
 @utility bg-fortress {
   background-image:
     radial-gradient(60rem 36rem at 50% -8rem, rgb(16 185 129 / 0.12), transparent 70%),
-    radial-gradient(rgb(255 255 255 / 0.03) 1px, transparent 1px);
+    radial-gradient(var(--color-dot) 1px, transparent 1px);
   background-size:
     auto,
     24px 24px;
@@ -53,14 +114,29 @@
 /* Motion: Doc 03 §2.5. Used with `motion-safe:`, so reduced motion gets none of it. */
 @theme {
   --animate-rise: rise 180ms ease-out;
+  --animate-sheet: sheet 220ms ease-out;
   --animate-flip: flip 320ms ease-out;
   --animate-shake: shake 320ms ease-in-out;
   --animate-breathe: breathe 2s ease-in-out infinite;
+  --animate-reveal: reveal 200ms ease-out;
+  --animate-snap: snap 250ms ease-in;
+  --animate-unlock: unlock 600ms ease-out both;
+  --animate-unlock-ring: unlock-ring 600ms ease-out both;
+  --animate-unlock-key: unlock-key 600ms cubic-bezier(0.3, 1.5, 0.6, 1) both;
+  --animate-drain: drain 20s linear both;
+  --animate-scan: scan 2.4s linear 2 both;
+  --animate-stream: stream 4.8s ease-in-out both;
 
   @keyframes rise {
     from {
       opacity: 0;
       transform: translateY(8px);
+    }
+  }
+  @keyframes sheet {
+    from {
+      opacity: 0;
+      transform: translateX(32px);
     }
   }
   @keyframes flip {
@@ -82,11 +158,107 @@
       box-shadow: 0 0 0 12px rgb(16 185 129 / 0.08);
     }
   }
+  @keyframes reveal {
+    from {
+      filter: blur(6px);
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
+  @keyframes snap {
+    from {
+      transform: scale(1.25) translateY(-6px);
+    }
+  }
+  @keyframes unlock {
+    60% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+  @keyframes unlock-ring {
+    from {
+      opacity: 0.9;
+      transform: scale(0.8);
+    }
+    to {
+      opacity: 0;
+      transform: scale(4);
+    }
+  }
+  @keyframes unlock-key {
+    to {
+      transform: rotate(90deg);
+    }
+  }
+  /* The countdown ring of a copied secret. 100 is the length of the circle. */
+  @keyframes drain {
+    to {
+      stroke-dashoffset: 100;
+    }
+  }
+  @keyframes scan {
+    from {
+      top: 0;
+    }
+    to {
+      top: 100%;
+    }
+  }
+  @keyframes stream {
+    to {
+      transform: translateY(-50%);
+    }
+  }
 }
 
-@layer base {
-  :focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
+/* The list fades in row by row after an unlock. */
+@utility stagger {
+  @media (prefers-reduced-motion: no-preference) {
+    > li {
+      animation: var(--animate-rise);
+      animation-fill-mode: backwards;
+    }
+    > li:nth-child(2) {
+      animation-delay: 30ms;
+    }
+    > li:nth-child(3) {
+      animation-delay: 60ms;
+    }
+    > li:nth-child(4) {
+      animation-delay: 90ms;
+    }
+    > li:nth-child(5) {
+      animation-delay: 120ms;
+    }
+    > li:nth-child(6) {
+      animation-delay: 150ms;
+    }
+    > li:nth-child(7) {
+      animation-delay: 180ms;
+    }
+    > li:nth-child(8) {
+      animation-delay: 210ms;
+    }
+    > li:nth-child(9) {
+      animation-delay: 240ms;
+    }
+    > li:nth-child(10) {
+      animation-delay: 270ms;
+    }
+    > li:nth-child(11) {
+      animation-delay: 300ms;
+    }
+    > li:nth-child(12) {
+      animation-delay: 330ms;
+    }
+    > li:nth-child(n + 13) {
+      animation-delay: 360ms;
+    }
   }
 }

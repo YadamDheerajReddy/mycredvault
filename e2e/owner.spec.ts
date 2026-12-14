@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
+import { createHash, randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { type BrowserContext, type CDPSession, expect, type Page, test } from '@playwright/test';
@@ -35,6 +36,19 @@ async function unlock(secret = PASSWORD) {
   await click('Unlock');
 }
 
+/** No accessibility problems axe can find, with the contrast of both themes. */
+async function accessible(name: string) {
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
+    await page.waitForTimeout(400); // colours and entrances are animated
+    await shot(`${name}-${theme}`);
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    const found = violations.map(({ id, nodes }) => ({ id, at: nodes.map((n) => n.html) }));
+    expect(found, `${name}, ${theme}`).toEqual([]);
+  }
+}
+const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+
 const authenticator = (transport: 'internal' | 'usb') => ({
   protocol: 'ctap2' as const,
   transport,
@@ -66,6 +80,7 @@ test.afterAll(() => context.close());
 test('nothing opens without the right link or a session', async () => {
   await page.goto('/');
   await expect(heading('Open your vault')).toBeVisible();
+  await accessible('login');
   await page.goto('/app/vault');
   await expect(page).toHaveURL('/login');
   await page.goto('/setup#token=wrong');
@@ -156,7 +171,7 @@ test('lock, then unlock', async () => {
   await expect(heading('Vault locked')).toBeVisible();
   await unlock(WRONG);
   await expect(page.getByRole('alert')).toContainText('That password is incorrect.');
-  await shot('8-lock');
+  await accessible('lock');
   await unlock();
   await expect(page).toHaveURL('/app/vault');
 });
@@ -173,7 +188,7 @@ async function newItem(type: string, fields: Record<string, string>) {
   await page.keyboard.press('n');
   await option(type).click();
   for (const [label, value] of Object.entries(fields)) {
-    const field = page.getByRole('main').getByLabel(label, { exact: true });
+    const field = page.locator('#detail').getByLabel(label, { exact: true });
     if (value.startsWith('option:')) await field.selectOption(value.slice(7));
     else await field.fill(value);
   }
@@ -239,7 +254,7 @@ test('adds every type of item', async () => {
 });
 
 test('shows, copies and generates secrets', async () => {
-  const main = page.getByRole('main');
+  const main = page.locator('#detail');
   await expect(main.getByText(`${CANARY} password`)).toHaveCount(0);
   await click('Show Password');
   await expect(main.getByText(`${CANARY} password`)).toBeVisible();
@@ -250,6 +265,8 @@ test('shows, copies and generates secrets', async () => {
 
   await page.keyboard.press('e');
   await click('Generate');
+  await expect(page.getByLabel('Generated value', { exact: true })).toHaveText(/^\S{20}$/);
+  await click('Use this one');
   const field = main.getByLabel('Password', { exact: true });
   await expect(field).toHaveValue(/^\S{20}$/);
   const generated = await field.inputValue();
@@ -358,7 +375,7 @@ test('two browsers share the vault and settle a conflict', async ({ browser }) =
 
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await expect(page.getByText('Version 3')).toBeVisible();
-  const main = page.getByRole('main');
+  const main = page.locator('#detail');
   await expect(main.getByText('Service from the first browser')).toBeVisible();
   await click('Show Key');
   await expect(main.getByText('key from the other browser')).toBeVisible();
@@ -367,14 +384,13 @@ test('two browsers share the vault and settle a conflict', async ({ browser }) =
 
 test('works on a phone', async () => {
   await page.setViewportSize({ width: 360, height: 740 });
-  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth);
-  expect(await overflow()).toBe(360);
+  expect(await width()).toBe(360);
   await shot('12-phone-item');
   await page.getByRole('link', { name: 'Back to the list' }).click();
   await expect(page.getByText('4 items')).toBeVisible();
-  expect(await overflow()).toBe(360);
+  expect(await width()).toBe(360);
   await shot('13-phone-list');
-  await click('Menu');
+  await click('More');
   await page
     .getByRole('dialog')
     .getByRole('link', { name: /^Cards/ })
@@ -383,6 +399,142 @@ test('works on a phone', async () => {
   await expect(page.getByText('1 item', { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole('link', { name: /^All items/ }).click();
+});
+
+test('the palette copies a password in three steps', async () => {
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.keyboard.press('Control+k');
+  const box = page.getByRole('combobox', { name: 'Search items and commands' });
+  await expect(box).toBeFocused();
+  await page.keyboard.type('login');
+  await expect(page.getByRole('dialog').getByRole('option', { selected: true })).toContainText(
+    `${CANARY} login`,
+  );
+  await accessible('palette');
+  await page.keyboard.press('Tab');
+  await expect.poll(clipboard).toBe(`${CANARY}@example.com`);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(clipboard).toMatch(/^\S{20}$/);
+
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('generate');
+  await page.keyboard.press('Enter');
+  await expect(heading('Generator')).toBeVisible();
+
+  // The keyboard alone, in the list.
+  await page.keyboard.press('/');
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeFocused();
+  await item(`${CANARY} api`).focus();
+  await page.keyboard.press('Control+c');
+  await expect.poll(clipboard).toBe('key from the other browser');
+});
+
+test('makes passwords and passphrases', async () => {
+  await page.getByRole('link', { name: 'Generator' }).click();
+  const value = page.getByLabel('Generated value', { exact: true });
+  await expect(value).toHaveText(/^\S{20}$/);
+  await page.getByLabel('Length').fill('64');
+  await expect(value).toHaveText(/^\S{64}$/);
+  await page.getByLabel(/^Symbols/).uncheck();
+  await expect(value).toHaveText(/^[A-Za-z\d]{64}$/);
+  await page.getByText('Passphrase', { exact: true }).click();
+  await expect(value).toHaveText(/^([a-z-]+-){5}[a-z-]+$/);
+  const first = await value.innerText();
+  await click('Make another');
+  await expect(value).not.toHaveText(first);
+  await expect(page.locator('#detail').getByText(first)).toBeVisible();
+  await accessible('generator');
+});
+
+test('X-Ray Mode shows what the server holds', async () => {
+  await page.getByRole('link', { name: /^All items/ }).click();
+  await item(`${CANARY} card`).click();
+  await click('X-Ray');
+  const record = page.getByLabel('Database record');
+  await expect(record).toContainText('"wrapped_key"');
+  await expect(record).toContainText('xc20p');
+  await expect(record).not.toContainText(CANARY);
+  await expect(page.getByText(/bytes of noise/)).toBeVisible();
+  await accessible('xray');
+  await click('X-Ray');
+});
+
+test('the Security Score finds weak, reused and breached passwords', async () => {
+  const leaked = 'password1';
+  for (const name of ['first', 'second']) {
+    await newItem('Login', { 'Title *': `${name} site`, Password: leaked, Websites: 'a.example' });
+  }
+  await page.getByRole('link', { name: /^Security/ }).click();
+  const tile = (name: string) => page.locator('#detail').getByRole('link', { name });
+  await expect(tile('Reused')).toContainText('2');
+  await expect(tile('Weak')).toContainText('2');
+  await expect(tile('Breached')).toContainText('Not checked yet');
+  await expect(page.getByRole('img', { name: /Security Score 86 out of 100/ })).toBeVisible();
+
+  const hash = createHash('sha1').update(leaked).digest('hex').toUpperCase();
+  const asked: string[] = [];
+  await page.route('**/api/tools/pwned/*', (route) => {
+    asked.push(route.request().url().split('/').at(-1) ?? '');
+    return route.fulfill({ body: `${'0'.repeat(35)}:0\r\n${hash.slice(5)}:2413945` });
+  });
+  await click('Check 2 passwords');
+  await expect(tile('Breached')).toContainText('2');
+  expect(asked).toHaveLength(2);
+  expect(asked).toContain(hash.slice(0, 5));
+  await page.unroute('**/api/tools/pwned/*');
+  await expect(page.getByText('Change 2 breached passwords')).toBeVisible();
+  await accessible('security');
+
+  await page.getByRole('link', { name: 'Show them' }).click();
+  await expect(heading('Breached passwords')).toBeVisible();
+  await expect(page.getByText('2 items')).toBeVisible();
+  await accessible('filtered');
+  for (const name of ['first', 'second']) {
+    await item(`${name} site`).click();
+    await click('Delete');
+    await click('Move to trash');
+    await toast('Moved to the trash');
+  }
+});
+
+test('matches the design on every width, in both themes', async () => {
+  await page.goto('/app/settings');
+  await unlock();
+  await expect(heading('Settings')).toBeVisible();
+  await page.getByText('Light', { exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.reload();
+  await expect(heading('Vault locked')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await unlock();
+  await expect(page).toHaveURL('/app/settings');
+  await page.getByText('Dark', { exact: true }).click();
+  await accessible('settings');
+
+  for (const size of [375, 820, 1440]) {
+    await page.setViewportSize({ width: size, height: 900 });
+    for (const name of ['Generator', 'Security', 'Vault']) {
+      const link = size === 1440 && name === 'Vault' ? /^All items/ : new RegExp(`^${name}`);
+      await page.getByRole('link', { name: link }).first().click();
+      expect(await width(), `${name} at ${size}`).toBe(size);
+      await accessible(`${name}-${size}`);
+    }
+    await item(`${CANARY} login`).click();
+    expect(await width()).toBe(size);
+    if (size < 1280)
+      // and nothing covers it
+      await page.getByRole('link', { name: 'Back to the list' }).click({ trial: true });
+    await accessible(`item-${size}`);
+    await page.keyboard.press('e');
+    await expect(heading('Edit login')).toBeVisible();
+    await accessible(`edit-${size}`);
+    await click('Cancel');
+    await expect(heading(`${CANARY} login`)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL('/app/vault');
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
 });
 
 test('a server that hides an item is caught', async () => {
@@ -437,7 +589,7 @@ test('canary: nothing readable reaches the server', () => {
     }
     db.close();
   }
-  expect(rows).toBe(5); // four items and the list of folders
+  expect(rows).toBe(7); // four items, two in the trash and the list of folders
 });
 
 test('locks by itself when idle or after sleep', async () => {

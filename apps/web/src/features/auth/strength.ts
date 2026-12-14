@@ -26,6 +26,7 @@ let checker: ReturnType<typeof loadChecker> | undefined;
 /** Realistic strength, worked out on this device. The word lists load on first use. */
 export async function checkStrength(password: string, email: string): Promise<Strength> {
   checker ??= loadChecker();
+  checker.catch(() => (checker = undefined)); // offline: try again next time
   const { score, crackTimes } = (await checker).check(password, [email, 'mycredvault']);
   return { score, crackTime: crackTimes.offlineSlowHashingXPerSecond.display };
 }

@@ -53,7 +53,7 @@ export function Turnstile({ onToken }: { onToken: (token: string | null) => void
       if (gone || !container.current) return;
       widget = turnstile.render(container.current, {
         sitekey: turnstileSiteKey,
-        theme: 'dark',
+        theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
         size: 'flexible',
         appearance: 'interaction-only',
         callback: onToken,
