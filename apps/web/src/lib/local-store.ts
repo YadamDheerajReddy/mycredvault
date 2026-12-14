@@ -14,9 +14,11 @@ async function run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) 
   const db = await open();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const req = action(db.transaction('kv', mode).objectStore('kv'));
-      req.onsuccess = () => resolve(req.result as T);
-      req.onerror = () => reject(new Error('IndexedDB failed.'));
+      const transaction = db.transaction('kv', mode);
+      const req = action(transaction.objectStore('kv'));
+      // Not req.onsuccess: a write can still be lost until its transaction completes.
+      transaction.oncomplete = () => resolve(req.result as T);
+      transaction.onabort = () => reject(new Error('IndexedDB failed.'));
     });
   } finally {
     db.close();

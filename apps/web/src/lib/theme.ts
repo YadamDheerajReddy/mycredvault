@@ -20,8 +20,8 @@ function apply(): void {
 
 export function setTheme(theme: Theme): void {
   useTheme.setState({ theme });
-  apply();
-  void remember('theme', theme);
+  // Saved first, so the theme on the screen is the one a reload brings back.
+  void remember('theme', theme).then(apply);
 }
 
 /** Call before the first paint. */
