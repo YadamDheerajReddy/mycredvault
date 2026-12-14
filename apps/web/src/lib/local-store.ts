@@ -1,5 +1,5 @@
 /** A tiny IndexedDB key-value store. Only for values that are not secret (Doc 04 §1). */
-type Key = 'email' | 'device-id';
+type Key = 'email' | 'device-id' | `revision:${string}`;
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

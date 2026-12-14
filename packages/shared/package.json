@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./auth": "./src/auth.ts"
+    "./auth": "./src/auth.ts",
+    "./vault-api": "./src/vault-api.ts",
+    "./vault": "./src/vault.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

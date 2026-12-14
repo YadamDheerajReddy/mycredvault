@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
 import { Button, CardPage, ErrorNote } from '../components/ui.tsx';
 import { startAutoLock } from '../features/auth/auto-lock.ts';
@@ -9,7 +9,11 @@ import { SetupPage } from '../features/auth/SetupPage.tsx';
 import { restore } from '../features/auth/vault-session.ts';
 import { messageOf } from '../lib/errors.ts';
 import { useSession } from '../lib/session.ts';
-import { VaultPage } from './VaultPage.tsx';
+
+// A separate download, so the sign-in screen stays small.
+const VaultPage = lazy(() =>
+  import('./VaultPage.tsx').then((module) => ({ default: module.VaultPage })),
+);
 
 const HOME = '/app/vault';
 
@@ -25,7 +29,7 @@ export function App() {
   useEffect(() => (phase === 'unlocked' ? startAutoLock() : undefined), [phase]);
 
   if (phase === 'loading') {
-    if (!error) return <div role="status" aria-label="Loading" className="bg-fortress min-h-dvh" />;
+    if (!error) return <Loading />;
     return (
       <CardPage>
         <div className="flex flex-col gap-4">
@@ -49,7 +53,7 @@ export function App() {
         <Route path="/login" element={<Only when="anonymous" page={<LoginPage />} />} />
         <Route path="/lock" element={<Only when="locked" page={<LockPage />} />} />
         <Route path="/app" element={<VaultGuard />}>
-          <Route path="vault" element={<VaultPage />} />
+          <Route path="*" element={<VaultPage />} />
         </Route>
         <Route path="*" element={<Navigate to={HOME} replace />} />
       </Routes>
@@ -72,8 +76,14 @@ function VaultGuard() {
       </CardPage>
     );
   }
-  return <Outlet />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <Outlet />
+    </Suspense>
+  );
 }
+
+const Loading = () => <div role="status" aria-label="Loading" className="bg-fortress min-h-dvh" />;
 
 /** The sign-in and lock screens. Once the state changes, moves on. */
 function Only({ when, page }: { when: 'anonymous' | 'locked'; page: React.ReactNode }) {

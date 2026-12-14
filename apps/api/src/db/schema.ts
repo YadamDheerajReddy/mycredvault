@@ -86,6 +86,39 @@ export const authChallenges = sqliteTable('auth_challenges', {
   consumedAt: integer('consumed_at'),
 });
 
+export const vaultItems = sqliteTable('vault_items', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  revision: integer('revision').notNull(),
+  vaultRevision: integer('vault_revision').notNull(),
+  wrappedKey: text('wrapped_key').notNull(),
+  envelope: text('envelope').notNull(),
+  envelopeSize: integer('envelope_size').notNull(),
+  envelopeHash: text('envelope_hash').notNull(),
+  deletedAt: integer('deleted_at'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const vaultItemHistory = sqliteTable('vault_item_history', {
+  id: text('id').primaryKey(),
+  itemId: text('item_id').notNull(),
+  userId: text('user_id').notNull(),
+  revision: integer('revision').notNull(),
+  wrappedKey: text('wrapped_key').notNull(),
+  envelope: text('envelope').notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const vaultManifests = sqliteTable('vault_manifests', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  vaultRevision: integer('vault_revision').notNull(),
+  manifest: text('manifest').notNull(),
+  signature: text('signature').notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
 export const auditEvents = sqliteTable('audit_events', {
   id: text('id').primaryKey(),
   userId: text('user_id'),

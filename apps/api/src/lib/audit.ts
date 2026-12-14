@@ -12,6 +12,7 @@ const SEVERITY = {
   'auth.passkey_added': 'warn',
   'auth.recovery_key_changed': 'critical',
   'session.revoked': 'warn',
+  'vault.tamper_detected': 'critical',
 } as const;
 
 type Event = {
