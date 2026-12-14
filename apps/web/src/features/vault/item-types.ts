@@ -28,23 +28,38 @@ const DOCUMENTS = {
 };
 const ENVIRONMENTS = { prod: 'Production', staging: 'Staging', dev: 'Development' };
 
-type TypeInfo = { label: string; plural: string; icon: LucideIcon; fields: Field[] };
+type TypeInfo = {
+  label: string;
+  plural: string;
+  icon: LucideIcon;
+  /** Colours of the icon's tile. Logins have their own per site. */
+  tile: string;
+  fields: Field[];
+};
 export const TYPES: Record<ItemType, TypeInfo> = {
   login: {
     label: 'Login',
     plural: 'Logins',
     icon: Globe,
+    tile: 'bg-accent/12 text-accent',
     fields: [
       { name: 'username', label: 'Username or email', kind: 'text' },
       { name: 'password', label: 'Password', kind: 'secret', canGenerate: true },
       { name: 'urls', label: 'Websites', kind: 'lines', hint: 'One address per line.' },
     ],
   },
-  note: { label: 'Note', plural: 'Notes', icon: StickyNote, fields: [] },
+  note: {
+    label: 'Note',
+    plural: 'Notes',
+    icon: StickyNote,
+    tile: 'bg-warn/12 text-warn',
+    fields: [],
+  },
   card: {
     label: 'Card',
     plural: 'Cards',
     icon: CreditCard,
+    tile: 'bg-info/12 text-info',
     fields: [
       { name: 'holder', label: 'Name on card', kind: 'text' },
       { name: 'number', label: 'Card number', kind: 'digits', required: true },
@@ -57,6 +72,7 @@ export const TYPES: Record<ItemType, TypeInfo> = {
     label: 'Identity',
     plural: 'Identities',
     icon: IdCard,
+    tile: 'bg-violet/12 text-violet',
     fields: [
       { name: 'docKind', label: 'Document', kind: 'select', required: true, options: DOCUMENTS },
       { name: 'fullName', label: 'Full name', kind: 'text', required: true },
@@ -71,6 +87,7 @@ export const TYPES: Record<ItemType, TypeInfo> = {
     label: 'API key',
     plural: 'API keys',
     icon: KeyRound,
+    tile: 'bg-glow/12 text-glow',
     fields: [
       { name: 'service', label: 'Service', kind: 'text', required: true },
       { name: 'key', label: 'Key', kind: 'secret', required: true },
@@ -184,6 +201,32 @@ export function subtitle(item: Item): string {
   }
 }
 
+/** What the owner most likely wants to copy, for the keyboard shortcuts and the palette. */
+export function mainSecret(item: Item): string | undefined {
+  switch (item.type) {
+    case 'login':
+      return item.password;
+    case 'card':
+      return item.number;
+    case 'identity':
+      return item.docNumber;
+    case 'apikey':
+      return item.key;
+    case 'note':
+      return undefined;
+  }
+}
+export const usernameOf = (item: Item) => (item.type === 'login' ? item.username : undefined);
+
+/** From the first digits. RuPay shares some ranges with other networks, so this is a guess. */
+export function networkOf(number: string) {
+  if (/^3[47]/.test(number)) return 'American Express';
+  if (/^(60|65|81|82|508)/.test(number)) return 'RuPay';
+  if (/^4/.test(number)) return 'Visa';
+  if (/^(5[1-5]|2[2-7])/.test(number)) return 'Mastercard';
+  return 'Card';
+}
+
 /** A link that is safe to open, or null. Only http and https, so never `javascript:`. */
 export function safeUrl(text: string): string | null {
   try {
@@ -197,3 +240,7 @@ export function hostOf(text: string): string {
   const url = safeUrl(text);
   return url ? new URL(url).hostname.replace(/^www\./, '') : '';
 }
+
+/** The name of a type inside a sentence: "login", but "API key". */
+export const nounOf = (type: ItemType): string =>
+  TYPES[type].label.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());

@@ -7,10 +7,12 @@ export function Dialog({
   title,
   onClose,
   children,
+  wide = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -27,10 +29,10 @@ export function Dialog({
         event.preventDefault();
         onClose();
       }}
-      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-line bg-overlay p-6 text-fg backdrop:bg-base/75 motion-safe:animate-rise"
+      className={`m-auto max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl border border-line bg-overlay p-6 text-fg backdrop:bg-black/60 motion-safe:animate-rise ${wide ? 'max-w-2xl' : 'max-w-lg'}`}
     >
       <div className="flex flex-col gap-5">
-        <h2 id={titleId} className="text-lg font-semibold text-balance">
+        <h2 id={titleId} className="heading-2 text-balance">
           {title}
         </h2>
         {children}

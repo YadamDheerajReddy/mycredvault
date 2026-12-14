@@ -18,7 +18,7 @@ export function Toaster() {
   return (
     <div
       role="status"
-      className="pointer-events-none fixed inset-x-4 bottom-4 z-10 flex justify-center"
+      className="pointer-events-none fixed inset-x-4 bottom-20 z-30 md:bottom-4 flex justify-center"
     >
       {toast && (
         <div className="pointer-events-auto flex min-h-12 items-center gap-4 rounded-xl border border-line bg-overlay px-4 py-2 shadow-lg shadow-black/40 motion-safe:animate-rise">
@@ -26,7 +26,7 @@ export function Toaster() {
           {toast.action && (
             <button
               type="button"
-              className="min-h-9 rounded-lg px-2 font-semibold text-accent hover:text-emerald-400"
+              className="min-h-9 rounded-lg px-2 font-semibold text-accent hover:underline"
               onClick={() => {
                 toast.action?.run();
                 hide();

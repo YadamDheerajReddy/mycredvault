@@ -1,6 +1,7 @@
 import {
   batchBody,
   itemId,
+  type ItemRecord,
   type ItemVersion,
   MAX_ENVELOPE_BYTES,
   syncQuery,
@@ -10,7 +11,7 @@ import {
   type VaultOp,
 } from '@mcv/shared/vault-api';
 import { uuidv7 } from '@mcv/shared';
-import { and, desc, eq, gt, lte, or, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gt, lte, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { createMiddleware } from 'hono/factory';
@@ -18,7 +19,7 @@ import { Hono } from 'hono';
 import { users, vaultItemHistory, vaultItems, vaultManifests } from '../db/schema.ts';
 import type { AppEnv } from '../env.ts';
 import { auditEvent } from '../lib/audit.ts';
-import { conflict, invalid, needsStepup } from '../lib/errors.ts';
+import { ApiFault, conflict, invalid, needsStepup } from '../lib/errors.ts';
 import { body, ok, valid } from '../lib/http.ts';
 import { limit } from '../lib/ratelimit.ts';
 import { stepupActive } from '../lib/sessions.ts';
@@ -202,6 +203,22 @@ export const vault = new Hono<AppEnv>()
       throw error;
     }
     return ok(c, { vaultRevision: next });
+  })
+
+  // X-Ray Mode: the whole row with the names of its columns, to show that nothing in
+  // it can be read. New columns appear here by themselves.
+  .get('/items/:id', async (c) => {
+    const id = valid(itemId, c.req.param('id'));
+    const [row] = await drizzle(c.env.DB)
+      .select()
+      .from(vaultItems)
+      .where(and(eq(vaultItems.id, id), eq(vaultItems.userId, c.get('session').user.id)));
+    if (!row) throw new ApiFault('NOT_FOUND', 404, 'This item is not on the server.');
+    const record: ItemRecord = {};
+    for (const [key, { name }] of Object.entries(getTableColumns(vaultItems))) {
+      record[name] = row[key as keyof typeof row];
+    }
+    return ok(c, { record });
   })
 
   .get('/items/:id/history', async (c) => {

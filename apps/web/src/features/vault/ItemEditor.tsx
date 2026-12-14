@@ -1,11 +1,17 @@
 import { uuidv7 } from '@mcv/shared';
 import type { Item, ItemType } from '@mcv/shared/vault';
 import { Eye, EyeOff, WandSparkles } from 'lucide-react';
-import { type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
+import { type SubmitEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router';
+import { Dialog } from '../../components/Dialog.tsx';
+import { StrengthMeter } from '../../components/StrengthMeter.tsx';
 import { Button, ErrorNote, INPUT, LABEL } from '../../components/ui.tsx';
 import { showToast } from '../../components/toast.tsx';
 import { messageOf } from '../../lib/errors.ts';
+import { checkStrength } from '../auth/strength.ts';
+import { Generator } from '../generator/Generator.tsx';
+import { keep } from '../generator/options.ts';
 import { ConflictDialog } from './ConflictDialog.tsx';
 import {
   type Field,
@@ -13,8 +19,8 @@ import {
   fromValues,
   isItemType,
   toValues,
-  TYPES,
   type Values,
+  nounOf,
 } from './item-types.ts';
 import {
   type Draft,
@@ -47,8 +53,7 @@ export function ItemEditor() {
 type Start = { id: string; base: number; previous: Item | undefined; values: Values };
 
 function EditorForm({ type, existing }: { type: ItemType; existing?: VaultItem }) {
-  const { label } = TYPES[type];
-  const noun = label.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase()); // not "aPI key"
+  const noun = nounOf(type);
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const folders = useVault((state) => state.folders);
@@ -83,7 +88,7 @@ function EditorForm({ type, existing }: { type: ItemType; existing?: VaultItem }
     try {
       await saveItem(id, base, fromValues(type, values, previous));
       showToast('Saved');
-      await navigate(`/app/vault/${id}${search}`, { replace: true });
+      await navigate(`/app/vault/${id}${search}`, { replace: true, state: { saved: true } });
     } catch (failure) {
       setBusy(false);
       if (!(failure instanceof EditConflict)) setError(messageOf(failure));
@@ -107,9 +112,7 @@ function EditorForm({ type, existing }: { type: ItemType; existing?: VaultItem }
         }}
         className="mx-auto flex w-full max-w-xl flex-col gap-5 p-5 sm:p-8"
       >
-        <h1 className="text-xl font-semibold tracking-tight">
-          {existing ? `Edit ${noun}` : `New ${noun}`}
-        </h1>
+        <h1 className="heading-2 tracking-tight">{existing ? `Edit ${noun}` : `New ${noun}`}</h1>
         {draft && (
           <p role="status" className="text-[13px] leading-5 text-fg-secondary">
             Your unsaved changes were kept while the vault was locked.
@@ -180,15 +183,31 @@ function FieldInput({ field, initial, autoFocus }: InputProps) {
     'aria-describedby': hint && `${id}-hint`,
   };
 
-  const generate = async () => {
-    const { generatePassword } = await import('@mcv/crypto');
-    if (!input.current) return;
-    input.current.value = generatePassword({
-      length: 20,
-      sets: ['lower', 'upper', 'digits', 'symbols'],
-      avoidLookalikes: true,
-    });
+  const [generating, setGenerating] = useState(false);
+  const [score, setScore] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const rate = useCallback((password: string) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (!password) return setScore(null);
+      checkStrength(password, '').then(
+        (strength) => input.current?.value === password && setScore(strength.score),
+        () => undefined, // offline: no meter
+      );
+    }, 250);
+  }, []);
+  useEffect(() => {
+    if (canGenerate) rate(initial);
+    return () => clearTimeout(timer.current);
+  }, [canGenerate, initial, rate]);
+
+  const use = (password: string) => {
+    if (input.current) input.current.value = password;
+    keep(password);
+    rate(password);
     setShown(true);
+    setGenerating(false);
   };
 
   return (
@@ -222,6 +241,7 @@ function FieldInput({ field, initial, autoFocus }: InputProps) {
             // could then fill it in on our own sign-in screen.
             type={kind === 'date' ? 'date' : 'text'}
             maxLength={maxLength ?? (kind === 'secret' ? 10_000 : 500)}
+            onChange={canGenerate ? (event) => rate(event.target.value) : undefined}
             inputMode={kind === 'digits' ? 'numeric' : undefined}
             placeholder={kind === 'expiry' ? '04/2031' : undefined}
             spellCheck={false}
@@ -239,12 +259,30 @@ function FieldInput({ field, initial, autoFocus }: InputProps) {
             </Button>
           )}
           {canGenerate && (
-            <Button variant="secondary" onClick={() => void generate()}>
+            <Button variant="secondary" onClick={() => setGenerating(true)}>
               <WandSparkles aria-hidden="true" size={18} /> Generate
             </Button>
           )}
         </div>
       )}
+      {canGenerate && score !== null && <StrengthMeter live score={score} />}
+      {generating &&
+        // Outside the form, so its buttons and fields are not part of it.
+        createPortal(
+          <Dialog title="Generate a password" onClose={() => setGenerating(false)}>
+            <Generator>
+              {(value) => (
+                <div className="flex justify-end gap-3">
+                  <Button variant="secondary" onClick={() => setGenerating(false)}>
+                    Cancel
+                  </Button>
+                  <Button onClick={() => use(value)}>Use this one</Button>
+                </div>
+              )}
+            </Generator>
+          </Dialog>,
+          document.body,
+        )}
       {hint && (
         <p id={`${id}-hint`} className="text-[13px] leading-5 text-fg-secondary">
           {hint}

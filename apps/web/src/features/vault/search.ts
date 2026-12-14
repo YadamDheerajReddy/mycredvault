@@ -1,5 +1,6 @@
 import type { Folder } from '@mcv/shared/vault';
 import MiniSearch from 'minisearch';
+import { type Health, type Problem, PROBLEMS } from '../security/health.ts';
 import { subtitle, TYPES } from './item-types.ts';
 import type { VaultItem } from './store.ts';
 
@@ -37,11 +38,17 @@ export function buildIndex(items: VaultItem[], folders: Folder[]): (query: strin
 }
 
 /** The lists in the sidebar, from the address: ?type= &folder= &tag= &filter= */
-export function inCollection({ item }: VaultItem, params: URLSearchParams): boolean {
+export function inCollection(
+  { id, item }: VaultItem,
+  params: URLSearchParams,
+  health?: Health,
+): boolean {
   const filter = params.get('filter');
   if ((item.trashedAt !== undefined) !== (filter === 'trash')) return false;
   if (filter === 'trash') return true;
   if (item.archived !== (filter === 'archive')) return false;
+  const problem = PROBLEMS.find((each): each is Problem => each === filter);
+  if (problem && !health?.[problem].has(id)) return false;
   const [type, folder, tag] = [params.get('type'), params.get('folder'), params.get('tag')];
   return (
     (filter !== 'favorites' || item.favorite) &&

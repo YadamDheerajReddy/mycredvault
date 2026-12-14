@@ -14,6 +14,8 @@ import { useSession } from '../../lib/session.ts';
 import { Turnstile } from './Turnstile.tsx';
 import { finishSignIn, preload, startSignIn } from './vault-session.ts';
 
+const PRELOAD_AFTER_MS = 500;
+
 export function LoginPage() {
   const [step, setStep] = useState<'password' | 'passkey'>('password');
   return (
@@ -36,8 +38,10 @@ function PasswordStep({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    preload();
     void recall('email').then((known) => setEmail(known ?? ''));
+    // First the form, then the large encryption code, long before anyone has typed a password.
+    const timer = setTimeout(preload, PRELOAD_AFTER_MS);
+    return () => clearTimeout(timer);
   }, []);
   if (email === undefined) return null;
 

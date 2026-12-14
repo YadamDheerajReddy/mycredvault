@@ -7,12 +7,17 @@ const SLEEP_GAP_MS = 2 * MINUTE;
 const KEEP_ALIVE_MS = 5 * MINUTE;
 const ACTIVITY = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
 
+let lastActivity = 0;
+
+/** Time left before the vault locks by itself, if nothing happens until then. */
+export const msUntilLock = () => Math.max(0, lastActivity + IDLE_MS - Date.now());
+
 /**
  * Locks after 5 idle minutes, a minute in a hidden tab, or when the computer was
  * asleep. Run it only while unlocked. Returns a function that stops it.
  */
 export function startAutoLock(): () => void {
-  let lastActivity = Date.now();
+  lastActivity = Date.now();
   let lastTick = Date.now();
   let lastKeepAlive = Date.now();
   let hiddenAt = document.hidden ? Date.now() : null;

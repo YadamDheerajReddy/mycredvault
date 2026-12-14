@@ -83,7 +83,15 @@ function VaultGuard() {
   );
 }
 
-const Loading = () => <div role="status" aria-label="Loading" className="bg-fortress min-h-dvh" />;
+const Loading = () => (
+  <div
+    role="status"
+    aria-label="Loading"
+    className="bg-fortress flex min-h-dvh items-center justify-center"
+  >
+    <img src="/favicon.svg" alt="" width={44} height={44} />
+  </div>
+);
 
 /** The sign-in and lock screens. Once the state changes, moves on. */
 function Only({ when, page }: { when: 'anonymous' | 'locked'; page: React.ReactNode }) {

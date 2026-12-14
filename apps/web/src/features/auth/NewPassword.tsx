@@ -1,5 +1,6 @@
 import { Check, Minus, WandSparkles, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { StrengthMeter } from '../../components/StrengthMeter.tsx';
 import { Button, PasswordField } from '../../components/ui.tsx';
 import {
   checkStrength,
@@ -17,14 +18,6 @@ type Report = {
   breached: boolean | 'unknown' | null;
 };
 const EMPTY: Report = { longEnough: false, strength: null, breached: null };
-
-const LEVELS = [
-  { text: 'Very easy to guess', color: 'bg-danger' },
-  { text: 'Easy to guess', color: 'bg-danger' },
-  { text: 'Could be stronger', color: 'bg-warn' },
-  { text: 'Strong', color: 'bg-accent' },
-  { text: 'Very strong', color: 'bg-accent' },
-] as const;
 
 /**
  * Master password and confirmation, with a live strength check. The inputs are
@@ -72,7 +65,6 @@ export function NewPassword({
   };
 
   const { longEnough, strength, breached } = report;
-  const level = strength && LEVELS[strength.score];
   return (
     <div ref={root} className="flex flex-col gap-4">
       <PasswordField
@@ -81,19 +73,11 @@ export function NewPassword({
         autoComplete="new-password"
         onChange={(event) => check(event.target.value)}
       />
-      <div className="flex flex-col gap-2">
-        <div aria-hidden="true" className="grid grid-cols-5 gap-1.5">
-          {LEVELS.map((_, i) => (
-            <span
-              key={i}
-              className={`h-1.5 rounded-full transition-colors ${strength && i <= strength.score ? level?.color : 'bg-line'}`}
-            />
-          ))}
-        </div>
-        <p role="status" className="min-h-5 text-left text-[13px] leading-5 text-fg-secondary">
-          {level && `${level.text}. Cracking it would take ${strength.crackTime}.`}
-        </p>
-      </div>
+      <StrengthMeter
+        live
+        score={strength?.score}
+        detail={strength && `Cracking it would take ${strength.crackTime}.`}
+      />
       <ul className="flex flex-col gap-1 text-left text-[13px] leading-5">
         <Rule met={longEnough}>At least {MIN_LENGTH} characters</Rule>
         <Rule met={strength && strength.score >= MIN_SCORE}>Hard to guess</Rule>

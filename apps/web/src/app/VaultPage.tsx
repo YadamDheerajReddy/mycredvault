@@ -1,10 +1,15 @@
-import { KeyRound, ShieldAlert, WifiOff } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { KeyRound, MousePointerClick, Plus, ShieldAlert, WifiOff, X } from 'lucide-react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { Dialog } from '../components/Dialog.tsx';
 import { Toaster } from '../components/toast.tsx';
-import { Button } from '../components/ui.tsx';
-import { listPasskeys, lock } from '../features/auth/vault-session.ts';
+import { Button, EmptyState, Keys } from '../components/ui.tsx';
+import { loadPasskeys, useOnlyPasskey } from '../features/auth/passkeys.ts';
+import { lock } from '../features/auth/vault-session.ts';
+import { GeneratorPage } from '../features/generator/GeneratorPage.tsx';
+import { forgetGenerated } from '../features/generator/options.ts';
+import { watchHealth } from '../features/security/health.ts';
+import { SecurityPage } from '../features/security/SecurityPage.tsx';
 import { SettingsPage } from '../features/settings/SettingsPage.tsx';
 import { ITEM_TYPES, TYPES } from '../features/vault/item-types.ts';
 import { ItemDetail } from '../features/vault/ItemDetail.tsx';
@@ -12,19 +17,29 @@ import { ItemEditor } from '../features/vault/ItemEditor.tsx';
 import { ItemList } from '../features/vault/ItemList.tsx';
 import { Sidebar } from '../features/vault/Sidebar.tsx';
 import { sync, useVault } from '../features/vault/store.ts';
+import { CommandPalette } from './CommandPalette.tsx';
+import { Rail, TabBar, UnlockMoment } from './Nav.tsx';
 
 const SYNC_EVERY_MS = 60_000;
+const ITEM_PATH = /^\/app\/vault\/[\da-f-]{36}$/;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable]');
 
-/** Everything under /app: sidebar, list and detail. One pane at a time on small screens. */
+/**
+ * Everything under /app (Doc 03 §4). From 1280 px: sidebar, list and detail. From
+ * 768 px: icons, the list and a sheet over it. Below that: one pane at a time and tabs.
+ */
 export function VaultPage() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const searchBox = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState<'menu' | 'new' | null>(null);
-  const inPane = pathname !== '/app/vault';
+  const pane = useRef<HTMLDivElement>(null);
+  const wantsSearch = useRef(false);
+  const [open, setOpen] = useState<'menu' | 'new' | 'palette' | null>(null);
+  const inVault = pathname.startsWith('/app/vault');
+  const atList = pathname === '/app/vault';
+  const toList = `/app/vault${search}`;
   const readOnly = useVault((state) => state.tamper !== null);
 
   useEffect(() => {
@@ -39,58 +54,114 @@ export function VaultPage() {
     };
   }, []);
 
+  // This page goes away when the vault locks, and takes everything derived from it along.
   useEffect(() => {
+    void loadPasskeys().catch(() => undefined); // only for a banner and the score
+    const stop = watchHealth();
+    return () => {
+      stop();
+      forgetGenerated();
+    };
+  }, []);
+
+  // Before the new page is painted, so a key pressed at once is not lost.
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
       const key = event.key.toLowerCase();
+      const busy = document.querySelector('dialog[open]') !== null;
+      if ((event.ctrlKey || event.metaKey) && key === 'k') {
+        event.preventDefault(); // the browser would open its own search
+        if (!busy) setOpen('palette');
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
       if (key === 'l') return lock('manual');
-      if (document.querySelector('dialog[open]')) return;
+      if (busy) return;
       if (key === 'n' && !readOnly) setOpen('new');
-      else if (key === '/') searchBox.current?.focus();
-      else if (key === 'e' && !readOnly && /^\/app\/vault\/[\da-f-]{36}$/.test(pathname)) {
+      else if (key === '/') {
+        // From another page, the list has to appear first.
+        wantsSearch.current = !inVault;
+        if (inVault) searchBox.current?.focus();
+        else void navigate('/app/vault');
+      } else if (key === 'escape' && ITEM_PATH.test(pathname)) void navigate(toList);
+      else if (key === 'e' && !readOnly && ITEM_PATH.test(pathname)) {
         void navigate(`${pathname}/edit${search}`);
       } else return;
       event.preventDefault();
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [navigate, pathname, search, readOnly]);
+  }, [navigate, pathname, search, readOnly, inVault, toList]);
+
+  useEffect(() => {
+    pane.current?.scrollTo(0, 0);
+    if (inVault && wantsSearch.current) searchBox.current?.focus();
+    wantsSearch.current = false;
+  }, [pathname, inVault]);
 
   return (
     <div className="flex h-dvh flex-col">
       <Banners />
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[248px_360px_minmax(0,1fr)]">
-        <div className="hidden overflow-y-auto border-r border-line bg-raised lg:block">
+      <div className="relative flex min-h-0 flex-1 overflow-clip">
+        <div className="hidden w-62 shrink-0 overflow-y-auto border-r border-line bg-raised xl:block">
           <Sidebar />
         </div>
-        <div
-          className={`min-w-0 overflow-y-auto border-line lg:block lg:border-r ${inPane ? 'hidden' : ''}`}
-        >
-          <ItemList
-            searchRef={searchBox}
-            onNew={() => setOpen('new')}
-            onMenu={() => setOpen('menu')}
-          />
+        <div className="hidden w-16 shrink-0 overflow-y-auto border-r border-line bg-raised md:block xl:hidden">
+          <Rail onMenu={() => setOpen('menu')} />
         </div>
-        <main className={`min-w-0 overflow-y-auto lg:block ${inPane ? '' : 'hidden'}`}>
-          {inPane && (
+        <main className="contents">
+          {/* Hidden, not removed, so the search and the scroll position are kept. */}
+          <div
+            className={`min-w-0 flex-1 overflow-y-auto border-line xl:w-95 xl:max-w-xl xl:min-w-80 xl:flex-none xl:resize-x xl:border-r ${inVault ? '' : 'hidden'} ${atList ? '' : 'max-md:hidden'}`}
+          >
+            <ItemList searchRef={searchBox} onNew={() => setOpen('new')} />
+          </div>
+          {inVault && !atList && (
             <Link
-              to={`/app/vault${search}`}
-              className="inline-flex min-h-11 items-center px-5 pt-3 text-fg-secondary hover:text-fg lg:hidden"
-            >
-              ← Back to the list
-            </Link>
+              to={toList}
+              aria-hidden="true"
+              tabIndex={-1}
+              className="absolute inset-0 left-16 z-2 hidden bg-black/50 md:block xl:hidden"
+            />
           )}
-          <Routes>
-            <Route path="vault" element={<NothingSelected />} />
-            <Route path="vault/new/:type" element={<ItemEditor />} />
-            <Route path="vault/:id" element={<ItemDetail />} />
-            <Route path="vault/:id/edit" element={<ItemEditor />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/app/vault" replace />} />
-          </Routes>
+          <div
+            ref={pane}
+            id="detail"
+            className={`min-w-0 flex-1 overflow-y-auto ${atList ? 'max-xl:hidden' : ''} ${inVault ? 'md:max-xl:absolute md:max-xl:z-3 md:max-xl:inset-y-0 md:max-xl:right-0 md:max-xl:w-130 md:max-xl:border-l md:max-xl:border-line md:max-xl:bg-base motion-safe:md:max-xl:animate-sheet' : ''}`}
+          >
+            {inVault && !atList && (
+              <Link
+                to={toList}
+                className="mx-3 mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-fg-secondary hover:text-fg xl:hidden"
+              >
+                <X aria-hidden="true" size={18} /> Back to the list
+              </Link>
+            )}
+            <Routes>
+              <Route path="vault" element={<NothingSelected />} />
+              <Route path="vault/new/:type" element={<ItemEditor />} />
+              <Route path="vault/:id" element={<ItemDetail />} />
+              <Route path="vault/:id/edit" element={<ItemEditor />} />
+              <Route path="generator" element={<GeneratorPage />} />
+              <Route path="security" element={<SecurityPage />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route path="*" element={<Navigate to="/app/vault" replace />} />
+            </Routes>
+          </div>
         </main>
+        {atList && !readOnly && (
+          <button
+            type="button"
+            aria-label="New item"
+            onClick={() => setOpen('new')}
+            className="absolute right-4 bottom-4 z-2 flex size-14 items-center justify-center rounded-full bg-linear-135 from-accent to-glow text-ink shadow-lg shadow-black/40 md:hidden"
+          >
+            <Plus aria-hidden="true" size={24} />
+          </button>
+        )}
       </div>
+      <TabBar onMenu={() => setOpen('menu')} />
+      {open === 'palette' && <CommandPalette onClose={() => setOpen(null)} />}
       {open === 'menu' && (
         <Dialog title="Menu" onClose={() => setOpen(null)}>
           <Sidebar onNavigate={() => setOpen(null)} />
@@ -107,11 +178,12 @@ export function VaultPage() {
               return (
                 <li key={type}>
                   <Link
-                    to={`/app/vault/new/${type}${search}`}
+                    to={`/app/vault/new/${type}${inVault ? search : ''}`}
                     onClick={() => setOpen(null)}
                     className="flex min-h-14 items-center gap-3 rounded-lg border border-line px-4 font-medium hover:border-fg-muted"
                   >
-                    <Icon aria-hidden="true" size={20} className="text-accent" /> {label}
+                    <Icon aria-hidden="true" size={20} strokeWidth={1.75} className="text-accent" />{' '}
+                    {label}
                   </Link>
                 </li>
               );
@@ -123,29 +195,27 @@ export function VaultPage() {
         </Dialog>
       )}
       <Toaster />
+      <UnlockMoment />
     </div>
   );
 }
 
 function NothingSelected() {
   return (
-    <div className="bg-fortress flex h-full items-center justify-center p-8 text-fg-secondary">
-      <p>Choose an item to see its details.</p>
+    <div className="bg-fortress flex h-full">
+      <EmptyState icon={MousePointerClick} title="Choose an item to see its details">
+        <p className="text-fg-secondary">
+          Or press <Keys keys="Ctrl K" /> to search everything.
+        </p>
+      </EmptyState>
     </div>
   );
 }
 
 function Banners() {
   const { tamper, syncError } = useVault();
-  const [onlyPasskey, setOnlyPasskey] = useState(false);
+  const onlyPasskey = useOnlyPasskey();
   const { pathname } = useLocation();
-  useEffect(() => {
-    listPasskeys().then(
-      (passkeys) => setOnlyPasskey(passkeys.length === 1),
-      () => undefined, // not worth an error
-    );
-  }, [pathname]);
-
   return (
     <>
       {tamper && (

@@ -3,14 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#070B14" />
     <meta name="description" content="A zero-knowledge personal vault. Encrypted on your device." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>MyCredVault</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- The same as Loading in App.tsx, so the first picture is there before the code. -->
+    <div id="root">
+      <div class="bg-fortress flex min-h-dvh items-center justify-center">
+        <img src="/favicon.svg" alt="" width="44" height="44" />
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
