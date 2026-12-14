@@ -19,6 +19,11 @@ export function valid<S extends z.ZodType>(schema: S, value: unknown): z.output<
   return result.data;
 }
 
+/** Work that may finish after the answer was sent. */
+export function later(c: Ctx, work: Promise<unknown>): void {
+  c.executionCtx.waitUntil(work.catch(() => console.warn('Background work failed')));
+}
+
 /** Where a request came from, for the audit log and rate limits. */
 export function client(c: Ctx) {
   const cf = c.req.raw.cf as { country?: string; city?: string } | undefined;

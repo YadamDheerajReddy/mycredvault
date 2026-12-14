@@ -14,6 +14,12 @@ export interface Bindings {
   OPAQUE_SERVER_SETUP: string;
   /** Only needed until the owner exists. */
   SETUP_TOKEN?: string;
+  /** 32 bytes, base64url. Seals the seed of the sign-in authenticator. Off without it. */
+  TOTP_SEAL_KEY?: string;
+  /** Security alerts by email. Off without it. */
+  RESEND_API_KEY?: string;
+  /** Where alerts go, if not to the owner's sign-in address. */
+  ALERT_EMAIL?: string;
 }
 
 export type AppEnv = { Bindings: Bindings; Variables: { session: Session } };

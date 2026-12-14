@@ -27,6 +27,11 @@ export const conflict = () =>
 export const setupClosed = () => new ApiFault('NOT_FOUND', 404, 'Setup is closed.');
 export const badPasskey = () =>
   new ApiFault('UNAUTHORIZED', 401, "We couldn't verify that passkey. Try again.");
+export const badCode = () =>
+  new ApiFault('UNAUTHORIZED', 401, "That code isn't right. Codes work only once.");
+export const badRecovery = () =>
+  new ApiFault('UNAUTHORIZED', 401, 'Email or Recovery Key is incorrect.');
+export const notFound = (message: string) => new ApiFault('NOT_FOUND', 404, message);
 export const tooMany = (retryMs: number, code: 'RATE_LIMITED' | 'LOCKED' = 'RATE_LIMITED') => {
   const minutes = Math.max(1, Math.ceil(retryMs / 60_000));
   const unit = minutes === 1 ? 'minute' : 'minutes';

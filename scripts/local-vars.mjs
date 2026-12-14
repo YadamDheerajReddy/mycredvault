@@ -21,5 +21,6 @@ export async function localVars(origin) {
     TURNSTILE_SECRET: '1x0000000000000000000000000000000AA',
     OPAQUE_SERVER_SETUP: await newOpaqueSetup(),
     SETUP_TOKEN: newSetupToken(),
+    TOTP_SEAL_KEY: randomBytes(32).toString('base64url'),
   };
 }

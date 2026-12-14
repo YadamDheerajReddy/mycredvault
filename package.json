@@ -20,6 +20,7 @@
     "bench": "vitest bench --run",
     "test:api": "vitest run --project api",
     "secrets:prod": "node scripts/prod-secrets.mjs",
+    "secrets:extra": "node scripts/extra-secrets.mjs",
     "test:e2e": "playwright test",
     "size": "size-limit",
     "smoke": "node scripts/smoke.mjs",

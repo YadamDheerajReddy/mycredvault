@@ -1,5 +1,7 @@
 import {
   batchBody,
+  exportLogBody,
+  importLogBody,
   itemId,
   type ItemRecord,
   type ItemVersion,
@@ -14,27 +16,21 @@ import { uuidv7 } from '@mcv/shared';
 import { and, desc, eq, getTableColumns, gt, lte, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
-import { createMiddleware } from 'hono/factory';
 import { Hono } from 'hono';
-import { users, vaultItemHistory, vaultItems, vaultManifests } from '../db/schema.ts';
+import { files, users, vaultItemHistory, vaultItems, vaultManifests } from '../db/schema.ts';
 import type { AppEnv } from '../env.ts';
+import { alert } from '../lib/alerts.ts';
 import { auditEvent } from '../lib/audit.ts';
-import { ApiFault, conflict, invalid, needsStepup } from '../lib/errors.ts';
+import { conflict, invalid, needsStepup, notFound } from '../lib/errors.ts';
 import { body, ok, valid } from '../lib/http.ts';
-import { limit } from '../lib/ratelimit.ts';
 import { stepupActive } from '../lib/sessions.ts';
 import { sha256 } from '../lib/tokens.ts';
-import { requireSession } from '../middleware/guards.ts';
+import { limitSession, requireSession, requireStepup } from '../middleware/guards.ts';
 
 const PAGE = 200;
 const KEEP_VERSIONS = 10;
 const KEEP_MANIFESTS = 21;
 const TAG_BYTES = 16;
-
-const limitSession = createMiddleware<AppEnv>(async (c, next) => {
-  await limit(c, 'vault', c.get('session').id);
-  await next();
-});
 
 /** A list of ids as one SQL parameter, because D1 allows only 100 per query. */
 const idList = (ids: string[]) => sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`;
@@ -180,6 +176,7 @@ export const vault = new Hono<AppEnv>()
             WHERE id = ${vaultItemHistory.itemId}) - ${KEEP_VERSIONS}`,
         ),
       ),
+      db.delete(files).where(and(inList(files.itemId, idList(deleted)), eq(files.userId, userId))),
       db
         .delete(vaultItems)
         .where(and(inList(vaultItems.id, idList(deleted)), eq(vaultItems.userId, userId))),
@@ -213,7 +210,7 @@ export const vault = new Hono<AppEnv>()
       .select()
       .from(vaultItems)
       .where(and(eq(vaultItems.id, id), eq(vaultItems.userId, c.get('session').user.id)));
-    if (!row) throw new ApiFault('NOT_FOUND', 404, 'This item is not on the server.');
+    if (!row) throw notFound('This item is not on the server.');
     const record: ItemRecord = {};
     for (const [key, { name }] of Object.entries(getTableColumns(vaultItems))) {
       record[name] = row[key as keyof typeof row];
@@ -243,5 +240,22 @@ export const vault = new Hono<AppEnv>()
     const detail = await body(c, tamperBody);
     const { id: sessionId, user } = c.get('session');
     await auditEvent(c, 'vault.tamper_detected', { userId: user.id, sessionId, detail });
+    alert(c, 'vault.tamper_detected', user);
+    return ok(c, {});
+  })
+
+  // The browser exports and imports by itself. These keep the activity log complete, and
+  // the first one makes the browser ask for a passkey before an export.
+  .post('/export/log', requireStepup, async (c) => {
+    const detail = await body(c, exportLogBody);
+    const { id: sessionId, user } = c.get('session');
+    await auditEvent(c, 'vault.export', { userId: user.id, sessionId, detail });
+    alert(c, 'vault.export', user);
+    return ok(c, {});
+  })
+  .post('/import/log', async (c) => {
+    const detail = await body(c, importLogBody);
+    const { id: sessionId, user } = c.get('session');
+    await auditEvent(c, 'vault.import', { userId: user.id, sessionId, detail });
     return ok(c, {});
   });

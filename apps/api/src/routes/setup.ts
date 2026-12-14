@@ -10,10 +10,10 @@ import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import { appState, users } from '../db/schema.ts';
 import type { AppEnv } from '../env.ts';
-import { ready, server } from '../generated/opaque.js';
 import { consume, issue, TTL } from '../lib/challenges.ts';
-import { invalid, setupClosed } from '../lib/errors.ts';
+import { setupClosed } from '../lib/errors.ts';
 import { body, type Ctx, ok } from '../lib/http.ts';
+import { registerPassword } from '../lib/password.ts';
 import { limitIp } from '../lib/ratelimit.ts';
 import { sameSecret } from '../lib/tokens.ts';
 import { requireTurnstile } from '../lib/turnstile.ts';
@@ -54,17 +54,7 @@ export const setup = new Hono<AppEnv>()
     );
     if (!(await setupOpen(c, setupToken))) throw setupClosed();
     await requireTurnstile(c, turnstileToken);
-    await ready;
-    let registrationResponse: string;
-    try {
-      ({ registrationResponse } = server.createRegistrationResponse({
-        serverSetup: c.env.OPAQUE_SERVER_SETUP,
-        userIdentifier: email,
-        registrationRequest,
-      }));
-    } catch {
-      throw invalid();
-    }
+    const registrationResponse = await registerPassword(c, email, registrationRequest);
     // The browser needs the id now: it is part of what the key envelopes are bound to.
     const userId = uuidv7();
     const payload: Pending = { email };

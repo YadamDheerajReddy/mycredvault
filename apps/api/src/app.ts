@@ -1,4 +1,5 @@
 import type { ApiError } from '@mcv/shared';
+import { PART_CHARS } from '@mcv/shared/files-api';
 import { MAX_VAULT_BODY_BYTES } from '@mcv/shared/vault-api';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -7,7 +8,9 @@ import { ApiFault, invalid } from './lib/errors.ts';
 import { csrf } from './middleware/guards.ts';
 import { securityHeaders } from './middleware/headers.ts';
 import { auth } from './routes/auth.ts';
+import { files } from './routes/files.ts';
 import { health } from './routes/health.ts';
+import { security, settings } from './routes/security.ts';
 import { setup } from './routes/setup.ts';
 import { tools } from './routes/tools.ts';
 import { vault } from './routes/vault.ts';
@@ -21,18 +24,24 @@ const limitBody = (maxSize: number) =>
   });
 const smallBody = limitBody(64 * 1024);
 const vaultBody = limitBody(MAX_VAULT_BODY_BYTES);
+const partBody = limitBody(PART_CHARS);
 
 export function createApp() {
   const app = new Hono<AppEnv>();
 
   app.use(securityHeaders);
-  app.use('/api/*', csrf, (c, next) =>
-    (c.req.path.startsWith('/api/vault/') ? vaultBody : smallBody)(c, next),
-  );
+  app.use('/api/*', csrf, (c, next) => {
+    const { path } = c.req;
+    if (path.startsWith('/api/vault/')) return vaultBody(c, next);
+    return (path.startsWith('/api/files/') ? partBody : smallBody)(c, next);
+  });
   app.route('/api/health', health);
   app.route('/api/setup', setup);
   app.route('/api/auth', auth);
   app.route('/api/vault', vault);
+  app.route('/api/files', files);
+  app.route('/api/security', security);
+  app.route('/api/settings', settings);
   app.route('/api/tools', tools);
 
   app.notFound((c) => {

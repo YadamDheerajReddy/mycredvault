@@ -46,7 +46,7 @@ export async function warmUp(opaqueSetup: string): Promise<void> {
   } as unknown as Ctx;
   await limitIp(c, 'login_ip');
   await countGuess(c, 'warm-up');
-  await cleanUp(c);
+  await cleanUp(emptyDb);
   await resetGuesses(c, 'warm-up');
   await loadSession(c);
 }

@@ -6,6 +6,7 @@ import { expect, vi } from 'vitest';
 import { createApp } from '../src/app.ts';
 import type { Bindings } from '../src/env.ts';
 import { client, ready, server } from '../src/generated/opaque.js';
+import { decode, sha256Bytes } from '../src/lib/tokens.ts';
 import { Authenticator } from './authenticator.ts';
 
 export const testEnv = env as unknown as Bindings & { TEST_MIGRATIONS: D1Migration[] };
@@ -15,7 +16,11 @@ export const SETUP_TOKEN = testEnv.SETUP_TOKEN as string;
 export const DEVICE = 'd'.repeat(43);
 
 await ready;
-const bindings: Bindings = { ...testEnv, OPAQUE_SERVER_SETUP: server.createSetup() };
+const bindings: Bindings = {
+  ...testEnv,
+  OPAQUE_SERVER_SETUP: server.createSetup(),
+  TOTP_SEAL_KEY: 'k'.repeat(42) + 'A',
+};
 
 // Fast settings: the tests check the protocol, not the stretching.
 const keyStretching = { 'argon2id-custom': { memory: 64, iterations: 1, parallelism: 1 } };
@@ -30,6 +35,13 @@ export const network = vi.fn<(input: string, init?: RequestInit) => Promise<Resp
 );
 vi.stubGlobal('fetch', network);
 
+/** Work the Worker does after it has answered. */
+let background: Promise<unknown>[] = [];
+export const settled = async () => {
+  await Promise.all(background);
+  background = [];
+};
+
 let browsers = 0;
 
 /** A browser: keeps cookies, sends the right headers, has its own IP. */
@@ -40,12 +52,17 @@ export class Browser {
   readonly app = createApp();
   env = bindings;
 
-  async request(path: string, body?: unknown, headers: Record<string, string> = {}) {
-    const post = body !== undefined;
+  async request(
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+    method = body === undefined ? 'GET' : 'POST',
+  ) {
+    const post = method !== 'GET';
     const res = await this.app.request(
       path,
       {
-        method: post ? 'POST' : 'GET',
+        method,
         headers: {
           'CF-Connecting-IP': this.ip,
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/150.0 Safari/537.36',
@@ -53,9 +70,14 @@ export class Browser {
           ...(this.cookie && { Cookie: this.cookie }),
           ...headers,
         },
-        ...(post && { body: JSON.stringify(body) }),
+        ...(post && { body: typeof body === 'string' ? body : JSON.stringify(body) }),
       },
       this.env,
+      {
+        waitUntil: (work: Promise<unknown>) => background.push(work),
+        passThroughOnException: () => undefined,
+        props: {},
+      },
     );
     const cookie = res.headers.get('Set-Cookie');
     if (cookie) {
@@ -67,28 +89,41 @@ export class Browser {
   }
 
   /** Expects success and returns `data`. */
-  async call<T = Record<string, never>>(path: string, body?: unknown): Promise<T> {
-    const json: ApiResponse<T> = await (await this.request(path, body)).json();
+  async call<T = Record<string, never>>(path: string, body?: unknown, method?: string): Promise<T> {
+    const json: ApiResponse<T> = await (await this.request(path, body, {}, method)).json();
     if (!json.ok) throw new Error(`${json.error.code} ${json.error.message}`);
     return json.data;
   }
 
   /** Expects a failure and returns "STATUS CODE". */
-  async fail(path: string, body?: unknown): Promise<string> {
-    const res = await this.request(path, body);
+  async fail(path: string, body?: unknown, method?: string): Promise<string> {
+    const res = await this.request(path, body, {}, method);
     const json: ApiResponse<unknown> = await res.json();
     expect(json.ok).toBe(false);
     return json.ok ? 'ok' : `${res.status} ${json.error.code}`;
   }
 }
 
-type Passkey = { ticket: string; options: { challenge: string } };
+export type Passkey = { ticket: string; options: { challenge: string } };
 const envelope = (chars: number) =>
   `{"v":1,"alg":"xc20p","n":"${'n'.repeat(32)}","ct":"${'c'.repeat(chars)}"}`;
+/** Stands in for HKDF(Recovery Key). The server gets its hash at sign-up. */
+export const RECOVERY_PROOF = 'r'.repeat(42) + 'A';
 export const recoveryKeys = {
   wrappedVkRecovery: envelope(64),
-  recoveryVerifier: 'r'.repeat(43),
+  recoveryVerifier: await sha256Bytes(decode(RECOVERY_PROOF)),
 };
+/** OPAQUE registration of a new password, as the browser does it. */
+export async function newPassword(password: string, ask: (request: string) => Promise<string>) {
+  const { clientRegistrationState, registrationRequest } = client.startRegistration({ password });
+  const { registrationRecord } = client.finishRegistration({
+    clientRegistrationState,
+    registrationResponse: await ask(registrationRequest),
+    password,
+    keyStretching,
+  });
+  return { registrationRecord, wrappedVkKek: envelope(64) };
+}
 
 export async function register(browser: Browser, email = EMAIL, setupToken = SETUP_TOKEN) {
   const password = PASSWORD;
@@ -157,8 +192,13 @@ export const passwordStep = (browser: Browser, email = EMAIL, password = PASSWOR
 
 export type Preauth = { preauthTicket: string; webauthnOptions: { challenge: string } };
 
-export async function signIn(browser: Browser, key: Authenticator, deviceId = DEVICE) {
-  const proof = await passwordStep(browser);
+export async function signIn(
+  browser: Browser,
+  key: Authenticator,
+  deviceId = DEVICE,
+  password = PASSWORD,
+) {
+  const proof = await passwordStep(browser, EMAIL, password);
   const step = await browser.call<Preauth>('/api/auth/login/finish', proof);
   return browser.call<{ user: { id: string }; keys: object }>('/api/auth/webauthn/auth/verify', {
     preauthTicket: step.preauthTicket,
