@@ -48,7 +48,13 @@ jobs:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
           curl --retry 12 --retry-delay 5 --retry-all-errors -sf "$URL/api/health"
-          pnpm smoke "$URL"
+          # New static files can take a few seconds to reach every Cloudflare location.
+          for try in 1 2 3 4 5; do
+            pnpm smoke "$URL" && exit 0
+            echo "Trying again in 15 seconds ($try of 5)."
+            sleep 15
+          done
+          exit 1
 
       - name: Publish build hashes and the list of libraries
         env:
