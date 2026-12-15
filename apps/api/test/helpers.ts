@@ -66,7 +66,11 @@ export class Browser {
         headers: {
           'CF-Connecting-IP': this.ip,
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/150.0 Safari/537.36',
-          ...(post && { Origin: testEnv.APP_ORIGIN, 'X-MCV': '1' }),
+          ...(post && {
+            Origin: testEnv.APP_ORIGIN,
+            'X-MCV': '1',
+            'Content-Type': typeof body === 'string' ? 'text/plain' : 'application/json',
+          }),
           ...(this.cookie && { Cookie: this.cookie }),
           ...headers,
         },

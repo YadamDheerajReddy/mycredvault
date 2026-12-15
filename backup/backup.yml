@@ -1,0 +1,92 @@
+# Lives in the PRIVATE repository that `pnpm backup:setup` creates, not in this one.
+# Saves the database once a week. The vault in it is encrypted already; age encrypts the
+# rest too, with a public key. The private key is offline, with the owner.
+name: backup
+on:
+  schedule:
+    - cron: '23 2 * * 0' # Sunday, 07:53 in India
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: backup
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+
+      - name: Install age
+        env:
+          VERSION: v1.4.0
+          SHA256: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+        run: |
+          file="age-${VERSION}-linux-amd64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "https://github.com/FiloSottile/age/releases/download/${VERSION}/${file}"
+          echo "${SHA256}  ${file}" | sha256sum --check
+          tar -xzf "$file" age/age
+
+      # No wrangler here: the token can change the database, so as little code as
+      # possible gets to see it. The vault does not answer while an export runs.
+      - name: Export and encrypt
+        id: export
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE: ${{ vars.DATABASE_ID }}
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database/${DATABASE}/export"
+          body='{"output_format":"polling"}'
+          url=''
+          for _ in $(seq 1 300); do
+            answer=$(curl -sS -X POST "$api" -H @- -H 'Content-Type: application/json' -d "$body" \
+              <<< "Authorization: Bearer ${TOKEN}")
+            if [ "$(jq -r '.success' <<< "$answer")" != true ]; then
+              jq -r '.errors' <<< "$answer"
+              exit 1
+            fi
+            status=$(jq -r '.result.status' <<< "$answer")
+            if [ "$status" = complete ]; then
+              url=$(jq -r '.result.result.signed_url' <<< "$answer")
+              echo "::add-mask::${url}"
+              break
+            fi
+            if [ "$status" = error ]; then
+              echo "The export failed."
+              exit 1
+            fi
+            body=$(jq -c '{output_format: "polling", current_bookmark: .result.at_bookmark}' <<< "$answer")
+            sleep 1
+          done
+          [ -n "$url" ] || { echo "The export took too long."; exit 1; }
+
+          cd "$RUNNER_TEMP"
+          curl -sSf "$url" -o vault.sql
+          # An empty or cut-off export must not pass for a backup.
+          grep -q 'INSERT INTO "users"' vault.sql
+          grep -q 'CREATE TABLE file_parts' vault.sql
+          name="mycredvault-$(date -u +%F).sql.gz.age"
+          gzip -9 < vault.sql | age/age -R "$GITHUB_WORKSPACE/recipient.txt" > "$name"
+          rm vault.sql
+
+          # A free account keeps 500 MB of artifacts. Large backups stay for less time.
+          size=$(stat -c %s "$name")
+          days=$(( 400000000 / size * 7 ))
+          days=$(( days > 90 ? 90 : days < 7 ? 7 : days ))
+          { echo "name=$name"; echo "days=$days"; } >> "$GITHUB_OUTPUT"
+          echo "Saved \`$name\`, $size bytes, for $days days." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.export.outputs.name }}
+          path: ${{ runner.temp }}/${{ steps.export.outputs.name }}
+          retention-days: ${{ steps.export.outputs.days }}
+          compression-level: 0
+          if-no-files-found: error

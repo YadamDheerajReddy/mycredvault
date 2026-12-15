@@ -95,6 +95,21 @@ test('nothing opens without the right link or a session', async () => {
   await expect(heading('Setup is closed')).toBeVisible();
 });
 
+test('the security page is public and fits every width', async () => {
+  await page.goto('/login');
+  await page.getByRole('link', { name: 'How your secrets are protected' }).click();
+  await expect(page).toHaveURL('/security');
+  await expect(page).toHaveTitle(/protects your secrets/);
+  for (const size of [375, 820, 1440]) {
+    await page.setViewportSize({ width: size, height: 900 });
+    await expect(heading('The server cannot read your vault')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size);
+    await shot(`security-${size}`);
+  }
+  await accessible('security');
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
 test('setup: password, passkey and Recovery Kit', async () => {
   await page.goto('about:blank');
   await page.goto(`/setup#token=${process.env.SETUP_TOKEN}`);

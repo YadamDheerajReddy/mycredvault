@@ -13,6 +13,7 @@ const SUBJECTS = {
   'auth.passkey_removed': 'A passkey was removed',
   'auth.totp_enabled': 'Signing in with an authenticator app was turned on',
   'auth.totp_disabled': 'Signing in with an authenticator app was turned off',
+  'auth.backup_codes_changed': 'Your backup codes were replaced',
   'auth.recovery_key_changed': 'Your Recovery Key was replaced',
   'auth.recovery_started': 'Someone with your Recovery Key asked to replace your passkeys',
   'auth.recovery_used': 'Your Recovery Key was used to set a new master password',

@@ -16,6 +16,14 @@ APP_ORIGIN = "https://mycredvault.dheerajr205.workers.dev"
 RP_ID = "mycredvault.dheerajr205.workers.dev"
 TURNSTILE_SITE_KEY = "0x4AAAAAAGuCvmpBIgzRZmIb" # public; the widget only works on this hostname
 
+# Keeps the few lines the Worker logs itself, for 7 days. They hold no personal data.
+# The full record of every request stays off: it would hold addresses and headers.
+[observability]
+enabled = true
+[observability.logs]
+enabled = true
+invocation_logs = false
+
 # The SPA. Static files are served by Cloudflare directly (headers come from the
 # generated apps/web/dist/_headers); only /api/* always runs the Worker.
 [assets]

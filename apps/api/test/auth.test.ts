@@ -443,7 +443,7 @@ describe('every route', () => {
   });
 
   it.each(open)('%s validates its body', async (path) => {
-    for (const bad of [{}, { extra: 1 }, [], 'text', { ticket: 1 }]) {
+    for (const bad of [{}, { extra: 1 }, [], 5, { ticket: 1 }]) {
       expect(await new Browser().fail(path, bad)).toBe('400 VALIDATION');
     }
   });

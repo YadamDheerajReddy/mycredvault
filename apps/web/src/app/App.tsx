@@ -16,6 +16,12 @@ const VaultPage = lazy(() =>
   import('./VaultPage.tsx').then((module) => ({ default: module.VaultPage })),
 );
 
+const SecurityPage = lazy(() =>
+  import('../features/about/SecurityPage.tsx').then((module) => ({
+    default: module.SecurityPage,
+  })),
+);
+
 const HOME = '/app/vault';
 
 export function App() {
@@ -54,6 +60,14 @@ export function App() {
         <Route path="/login" element={<Only when="anonymous" page={<LoginPage />} />} />
         <Route path="/recover" element={<Only when="anonymous" page={<RecoverPage />} />} />
         <Route path="/lock" element={<Only when="locked" page={<LockPage />} />} />
+        <Route
+          path="/security"
+          element={
+            <Suspense fallback={<Loading />}>
+              <SecurityPage />
+            </Suspense>
+          }
+        />
         <Route path="/app" element={<VaultGuard />}>
           <Route path="*" element={<VaultPage />} />
         </Route>

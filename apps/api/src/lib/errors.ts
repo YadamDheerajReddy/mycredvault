@@ -19,6 +19,7 @@ export const badCredentials = () =>
 export const expired = () =>
   new ApiFault('UNAUTHORIZED', 401, 'That took too long. Please sign in again.');
 export const invalid = () => new ApiFault('VALIDATION', 400, 'The request is not valid.');
+export const wrongType = () => new ApiFault('VALIDATION', 415, 'The request is not valid.');
 export const signedOut = () => new ApiFault('UNAUTHORIZED', 401, 'Please sign in.');
 export const forbidden = () => new ApiFault('UNAUTHORIZED', 403, 'This request is not allowed.');
 export const needsStepup = () => new ApiFault('STEPUP_REQUIRED', 403, "Confirm it's you first.");

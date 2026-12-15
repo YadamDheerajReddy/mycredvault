@@ -1,0 +1,5 @@
+Contact: https://github.com/YadamDheerajReddy/mycredvault/security/advisories/new
+Policy: https://github.com/YadamDheerajReddy/mycredvault/security/policy
+Preferred-Languages: en
+Canonical: https://mycredvault.dheerajr205.workers.dev/.well-known/security.txt
+Expires: 2027-12-01T00:00:00Z

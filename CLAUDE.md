@@ -24,6 +24,8 @@ Work one phase at a time. Approved departures from the specs are in `docs/DECISI
 - Every vault change goes through `commit` in `store.ts`, which signs a new manifest. The server must never change or delete items by itself: the browser would report tampering.
 - `packages/shared/src/vault.ts` describes decrypted items (browser only), `vault-api.ts` what the server sees.
 - `apps/api/src/generated` comes from `scripts/build-opaque.mjs` (runs on install). Production `OPAQUE_SERVER_SETUP` must never change.
+- `backup/` is the template for a second, private repository. `scripts/backup-format.mjs` knows how to read and restore a backup: a new table or a new check belongs there too.
+- Sign-in, encryption, stored data or connected services changed? Update `docs/THREAT_MODEL.md`, `docs/ASVS.md` and the public `/security` page.
 - Security headers are defined once, in `packages/shared/src/security-headers.ts`.
 
 ## Before finishing a change
